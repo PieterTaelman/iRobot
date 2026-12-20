@@ -6,21 +6,16 @@
 #include <string>
 
 #include "Odometry.h"
+#include "ScreenMirror.h"
 #include "Sensors.h"
+#include "TouchScreen.h"
 
 namespace irb {
-
-enum class SpikeAction : uint8_t {
-    None = 0,
-    BeepTest,
-    DriveOneMeter,
-    SendReset,
-    ReleaseEStop,
-};
 
 struct UiSnapshot {
     bool usbReady = false;
     bool usbAttached = false;
+    bool usbDeviceSeen = false;
     bool cdcMounted = false;
     uint16_t vid = 0;
     uint16_t pid = 0;
@@ -28,49 +23,75 @@ struct UiSnapshot {
     SensorData sensors{};
     Pose pose{};
     double travelledMm = 0.0;
-    uint32_t frames = 0;
     uint32_t checksumErrors = 0;
     float fps = 0.0f;
     uint32_t freeHeapBytes = 0;
     uint32_t minFreeHeapBytes = 0;
-    bool wifiProbeOn = false;
-    bool driveTestActive = false;
-    bool estopEngaged = false;
-    std::string modeLabel;
+    bool wifiConnected = false;
+    bool wifiSetup = false;  // the IRobot-setup access point is on
+    std::string ipAddress;
+    std::string controlledBy;  // "Server", "App" or "-"
+    std::string activity;      // what the robot does while it moves
     std::string lastStatus;
 };
 
 /// M5Stack Core2 320x240 touch display and speaker.
 ///
-/// Emergency stop: touch the screen anywhere, touch circle A, or click the side power button.
-/// The Core2 has no mechanical A/B/C buttons, so the whole screen is the stop target.
-/// Hold circle C for one second to release the stop. Circle B switches screens.
+/// Three tabs (Home, Details, Tools) with a red STOP bar below them. While the robot moves the whole screen is the
+/// stop target. The side power button also stops. touchui::TouchScreen holds the rules; this class reads the touch
+/// panel and draws.
 class Core2Ui {
 public:
     void begin();
-    void pollButtons(bool& emergencyStopRequested, SpikeAction& actionRequested);
+    touchui::Action poll(const touchui::Status& status);
     void render(const UiSnapshot& snap);
+    /// What is on the screen now, for the web app.
+    ScreenMirror& mirror() { return mirror_; }
     void beepOk();
     void beepError();
+    void beepClick();
 
 private:
-    static constexpr size_t kLineCount = 10;
+    static constexpr size_t kSlotCount = 10;
 
-    struct Line {
+    struct Slot {
         std::string text;
         uint32_t color = 0;
     };
 
-    /// Draws one text row, but only when it changed (the display shares its SPI bus with the USB module).
-    void drawLine(size_t row, uint32_t color, const char* format, ...) __attribute__((format(printf, 4, 5)));
+    void drawFrame(const UiSnapshot& snap);
+    void drawTabs();
+    void drawButtons();
+    void drawHome(const UiSnapshot& snap);
+    void drawDetails(const UiSnapshot& snap);
+    void checkPower(uint32_t now);
+    void drawReleaseButton(int percent);
 
-    std::array<Line, kLineCount> lines_{};
-    uint8_t drawnScreen_ = 0xFF;
-    uint8_t screen_ = 0;
-    uint8_t selectedTest_ = 0;
+    // Every shape goes to the display and to the mirror. `key` names its place on the page.
+    void fillPage(uint32_t color);
+    void fill(uint8_t key, const touchui::Rect& r, uint32_t color, int radius = 0);
+    void outline(uint8_t key, const touchui::Rect& r, uint32_t color);
+    void centered(uint8_t key, const char* text, int x, int y, int size, uint32_t color, uint32_t background);
+    void drawButton(uint8_t key, const touchui::Rect& r, const char* line1, const char* line2, uint32_t color,
+                    uint32_t textColor);
+
+    /// Draws one text, but only when it changed (the display shares its SPI bus with the USB module).
+    /// `size` 0 is the small font, 1 medium, 2 large.
+    void drawText(size_t slot, int x, int y, int width, int size, uint32_t color, uint32_t background,
+                  const std::string& text);
+
+    touchui::TouchScreen touch_;
+    ScreenMirror mirror_;
+    std::array<Slot, kSlotCount> slots_{};
+    touchui::Page drawnPage_ = touchui::Page::Home;
+    touchui::Button drawnPressed_ = touchui::Button::None;
+    bool drawnReady_ = false;
+    bool drawnOnce_ = false;
+    int drawnReleaseWidth_ = 0;
+    int drawnBattery_ = -1;
     uint32_t lastDrawMs_ = 0;
-    bool btnBHoldHandled_ = false;
-    bool btnCHoldHandled_ = false;
+    std::string power_;
+    uint32_t lastPowerMs_ = 0;
 };
 
 }  // namespace irb

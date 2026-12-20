@@ -26,6 +26,10 @@ public:
 
     bool loadConfig(DeviceConfig& out);
     bool saveConfig(const DeviceConfig& cfg);
+    /// Asks for the Wi-Fi setup page at the next start only.
+    bool requestSetup();
+    /// True once after requestSetup(); reading it clears the request.
+    bool takeSetupRequest();
     bool saveTlsCert(const std::string& certPem, const std::string& keyPem);
 
     bool loadMap(MapData& out, std::string& error);

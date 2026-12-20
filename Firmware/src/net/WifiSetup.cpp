@@ -4,33 +4,62 @@
 #include <WebServer.h>
 #include <WiFi.h>
 
+#include <string>
+
 namespace irb {
 
 namespace {
 WebServer* g_apServer = nullptr;
 
-const char kSetupHtml[] = R"html(<!doctype html>
-<html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>IRobot Setup</title></head>
-<body style="font-family:sans-serif;max-width:420px;margin:24px auto;padding:0 16px">
-<h2>IRobot M5 Setup</h2>
-<form method="POST" action="/save">
-<p>Wi-Fi SSID<br><input name="ssid" style="width:100%;padding:8px" required></p>
-<p>Wi-Fi Password<br><input name="wpass" type="password" style="width:100%;padding:8px"></p>
-<p>Server Host (NAS LAN IP)<br><input name="shost" style="width:100%;padding:8px"></p>
-<p>Server Port<br><input name="sport" value="5180" style="width:100%;padding:8px"></p>
-<p>Robot ID (GUID)<br><input name="rid" style="width:100%;padding:8px"></p>
-<p>Robot API Key<br><input name="akey" style="width:100%;padding:8px"></p>
-<p>Direct Pairing Token<br><input name="ptok" style="width:100%;padding:8px"></p>
-<p><button type="submit" style="width:100%;padding:12px">Save & Reboot</button></p>
-</form></body></html>)html";
+std::string escapeHtml(const std::string& text) {
+    std::string out;
+    for (const char c : text) {
+        switch (c) {
+            case '&': out += "&amp;"; break;
+            case '<': out += "&lt;"; break;
+            case '>': out += "&gt;"; break;
+            case '"': out += "&quot;"; break;
+            default: out += c;
+        }
+    }
+    return out;
+}
+
+std::string field(const char* label, const char* name, const std::string& value, const char* extra = "") {
+    return std::string("<p>") + label + "<br><input name=\"" + name + "\" value=\"" + escapeHtml(value) +
+           "\" autocapitalize=\"none\" autocorrect=\"off\" style=\"width:100%;padding:8px\" " + extra + "></p>";
+}
+
+/// The setup network is open, so a saved secret is never sent back: the page only tells that there is one.
+std::string secretField(const char* label, const char* name, bool saved, const char* type) {
+    return field(label, name, "",
+                 (std::string("type=\"") + type + "\" placeholder=\"" +
+                  (saved ? "Saved - leave empty to keep it" : "Not set") + "\"").c_str());
+}
+
+std::string setupPage(const DeviceConfig& cfg) {
+    return std::string("<!doctype html><html><head><meta charset=\"utf-8\">"
+                       "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+                       "<title>IRobot Setup</title></head>"
+                       "<body style=\"font-family:sans-serif;max-width:420px;margin:24px auto;padding:0 16px\">"
+                       "<h2>IRobot M5 Setup</h2><form method=\"POST\" action=\"/save\">") +
+           field("Wi-Fi SSID", "ssid", cfg.wifiSsid, "required") +
+           secretField("Wi-Fi Password", "wpass", !cfg.wifiPassword.empty(), "password") +
+           field("Server Host (NAS LAN IP)", "shost", cfg.serverHost) +
+           field("Server Port", "sport", std::to_string(cfg.serverPort), "inputmode=\"numeric\"") +
+           field("Robot ID (GUID)", "rid", cfg.robotId) +
+           secretField("Robot API Key", "akey", !cfg.apiKey.empty(), "text") +
+           secretField("Direct Pairing Token", "ptok", !cfg.pairingToken.empty(), "text") +
+           "<p><button type=\"submit\" style=\"width:100%;padding:12px\">Save & Reboot</button></p>"
+           "</form></body></html>";
+}
 }  // namespace
 
 void WifiSetup::begin(MapStore& store, DeviceConfig& cfg) {
     store_ = &store;
     cfg_ = &cfg;
 
-    if (cfg.wifiSsid.empty()) {
+    if (store.takeSetupRequest() || cfg.wifiSsid.empty()) {
         startSetupAp();
         return;
     }
@@ -62,17 +91,23 @@ void WifiSetup::startSetupAp() {
     if (!g_apServer) {
         g_apServer = new WebServer(80);
     }
-    g_apServer->on("/", HTTP_GET, []() { g_apServer->send(200, "text/html", kSetupHtml); });
+    g_apServer->on("/", HTTP_GET, [this]() {
+        g_apServer->sendHeader("Cache-Control", "no-store");
+        g_apServer->send(200, "text/html", setupPage(*cfg_).c_str());
+    });
     g_apServer->on("/save", HTTP_POST, [this]() {
         if (store_ && cfg_) {
-            cfg_->wifiSsid = g_apServer->arg("ssid").c_str();
-            cfg_->wifiPassword = g_apServer->arg("wpass").c_str();
+            // An empty secret means "keep the saved one". A new network never keeps the old network's password.
+            const std::string ssid = g_apServer->arg("ssid").c_str();
+            const std::string password = g_apServer->arg("wpass").c_str();
+            if (!password.empty() || ssid != cfg_->wifiSsid) cfg_->wifiPassword = password;
+            cfg_->wifiSsid = ssid;
             cfg_->serverHost = g_apServer->arg("shost").c_str();
             cfg_->serverPort = static_cast<uint16_t>(g_apServer->arg("sport").toInt());
             if (cfg_->serverPort == 0) cfg_->serverPort = 5180;
             cfg_->robotId = g_apServer->arg("rid").c_str();
-            cfg_->apiKey = g_apServer->arg("akey").c_str();
-            cfg_->pairingToken = g_apServer->arg("ptok").c_str();
+            if (g_apServer->arg("akey").length() > 0) cfg_->apiKey = g_apServer->arg("akey").c_str();
+            if (g_apServer->arg("ptok").length() > 0) cfg_->pairingToken = g_apServer->arg("ptok").c_str();
             store_->saveConfig(*cfg_);
         }
         g_apServer->send(200, "text/html", "<h3>Saved! Rebooting...</h3>");
@@ -80,6 +115,7 @@ void WifiSetup::startSetupAp() {
         ESP.restart();
     });
     g_apServer->begin();
+    Serial.println("[wifi] Setup page on http://192.168.4.1 (network IRobot-setup)");
 }
 
 void WifiSetup::loop() {

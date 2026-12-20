@@ -22,7 +22,13 @@
 #define IRB_USB_INT 35
 #endif
 
+extern SemaphoreHandle_t max3421_intr_sem;  // from the library: wakes the task that handles the chip's interrupts
+
 namespace {
+
+constexpr uint8_t kModeRegister = 27 << 3;
+constexpr uint8_t kLineRegister = 31 << 3;
+constexpr uint8_t kModeSendsFrames = 1 << 3;
 
 constexpr uint32_t kMax3421ClockHz = 26000000;  // MAX3421E maximum
 
@@ -34,11 +40,31 @@ std::atomic<bool> g_usbAttached{false};
 std::atomic<bool> g_cdcMounted{false};
 std::atomic<uint16_t> g_vid{0};
 std::atomic<uint16_t> g_pid{0};
+std::atomic<bool> g_deviceSeen{false};
 bool g_started = false;
 
 void usbHostTask(void*) {
+    uint32_t lastPollMs = 0;
+    uint32_t lastLookMs = 0;
     for (;;) {
         g_usbHost.task();
+        const uint32_t now = millis();
+        // The chip reports a new device with one short pulse on INT, and the library ignores INT while it uses the
+        // SPI bus. A missed pulse would leave the robot unnoticed until the next restart, so also ask now and then.
+        if (now - lastPollMs >= 10) {
+            lastPollMs = now;
+            xSemaphoreGive(max3421_intr_sem);
+        }
+        if (now - lastLookMs >= 500) {
+            lastLookMs = now;
+            // The library only lets the chip send USB frames after it saw a device on the data lines.
+            const uint8_t mode = g_usbHost.max3421_readRegister(kModeRegister, false);
+            const bool seen = (mode & kModeSendsFrames) != 0;
+            if (seen != g_deviceSeen.exchange(seen)) {
+                Serial.printf("[usb] %s (mode=0x%02X line=0x%02X)\r\n", seen ? "device on the cable" : "cable empty", mode,
+                              g_usbHost.max3421_readRegister(kLineRegister, false));
+            }
+        }
         vTaskDelay(1);
     }
 }
@@ -132,6 +158,10 @@ bool Max3421Link::begin() {
 
 bool Max3421Link::isUsbAttached() const {
     return g_usbAttached.load();
+}
+
+bool Max3421Link::isDeviceSeen() const {
+    return g_deviceSeen.load();
 }
 
 bool Max3421Link::isCdcMounted() const {

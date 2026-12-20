@@ -13,6 +13,8 @@ public:
     bool begin();
 
     bool isUsbAttached() const;
+    /// Something pulls up a data line, even when it does not answer yet.
+    bool isDeviceSeen() const;
     bool isCdcMounted() const;
     uint16_t vendorId() const;
     uint16_t productId() const;

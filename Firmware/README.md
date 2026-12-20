@@ -9,13 +9,15 @@ Phase 2 spike firmware and shared `RoombaOI` library.
 - `src/link/Max3421Link.*` — `OILink` adapter over the MAX3421E SPI USB host (`ACM` CDC-ACM class, 115200 8N1, DTR on).
 - `src/ui/Core2Ui.*` — 320×240 M5Stack Core2 touch display (USB/OI state, battery %, OI mode, frames/s, free + min heap
   watermark, emergency stop indicator) and buzzer alerts.
-- `src/main.cpp` — Phase 2 spike: 66 Hz Safe-mode control loop, touch-screen emergency stop, circle B test cycle (beep,
-  packet 100 sensor readout, 1 m drive test, Wi-Fi heap budget check).
+- `src/main.cpp` — Phase 2 spike: 66 Hz Safe-mode control loop, touch-screen emergency stop, packet 100 sensor readout,
+  beep and 1 m drive tests, Wi-Fi heap budget check.
 - `test/` — native unit tests (`pio test -e native`).
 
 ## Pins (§3.1)
 
-The module stacks on the Core2. Set its DIP switches so that CS and INT match this table (not tested on hardware yet).
+The module stacks on the Core2. On its DIP switches, turn on only **CH1** of `SS Select` and only **CH1** of `INT Select`
+(M5Stack's [pin map](https://docs.m5stack.com/en/module/Module_USB_v1.2): CH1 is G19 and G35 on the Core2). The Core2
+finds the module this way; the connection to the robot is not tested yet.
 
 | Signal | M-Bus pin | Core2 pin |
 |---|---|---|
@@ -37,21 +39,75 @@ pio run -e core2
 
 # Flash & open serial monitor
 pio run -e core2 -t upload -t monitor
+
+# Flash over Wi-Fi (after one upload with the cable)
+pio run -e core2_wifi -t upload
 ```
+
+## Update over Wi-Fi
+
+`core2_wifi` sends the firmware to `irobot.local`. If your network does not know that name, change it in
+`upload_command` in
+`platformio.ini` to the IP address from the **Home** tab.
+
+- The first build makes a random password in `ota_password.txt` and puts it in the firmware. Git ignores the file. Only a
+  computer with the same file can update the Core2. Lost it? Upload once with the cable.
+- The password never goes over the network: the computer signs a one-time number and the hash of the firmware with it.
+- The robot must stand still. The Core2 refuses the update while the robot moves, cleans or records, and refuses drive
+  commands until the update is done.
+- A new version must stay on the Wi-Fi for 30 seconds. If it does not within 3 minutes, or it restarts before that, the
+  Core2 goes back to the previous version.
+- It works over plain HTTP on port 80, so not when a TLS certificate is stored on the Core2.
+
+## Screen in the web app
+
+`Core2Ui` keeps a list of the shapes it draws (`lib/RoombaOI/src/ScreenMirror.h`) and sends it to the server as a
+`screen` message: at most twice per second after a change, and every 5 seconds for new viewers. The robot page in the web
+app draws it. It is view only.
+
+## No connection to the robot
+
+The bottom line of the **Details** tab tells how far the USB connection gets:
+
+| Text | Meaning |
+|---|---|
+| `USB: module not found` | The Core2 cannot reach the USB module: check the DIP switches and the stacking |
+| `USB: nothing on the cable` | No device on the USB-A port: check the cable (it must carry data), the 5 V line above it, and wake the robot |
+| `USB: device found, no answer yet` | A device is there, but it does not start: unplug the cable and plug it in again |
+| `USB: 27A6:0002 no serial` | The device answers, but its serial port does not start |
+| `USB: 27A6:0002 OK` | Connected |
 
 ## Phase 2 hardware acceptance checklist
 
 1. Confirm Roomba 965 enumerates as CDC-ACM (`VID 0x27A6 / PID 0x0002`) in serial monitor.
 2. Confirm live packet 100 frames (~66 Hz) and battery % appear on the Core2 screen.
-3. Test screen, hold circle B on **Beep test**: hear single tone in Safe mode, robot returns to Passive.
-4. With Wi-Fi connected, check the heap line on the first screen: confirm at least **120 KB heap** stays free.
-5. Clear floor, hold circle B on **Drive 1.0 m**: robot drives 1 m forward in Safe mode and stops cleanly; touch
+3. Test screen, open the **Tools** tab and tap **Beep**: hear single tone in Safe mode, robot returns to Passive.
+4. With Wi-Fi connected, check the heap line on the **Details** tab: confirm at least **120 KB heap** stays free.
+5. Clear floor, on the **Tools** tab tap **Drive 1 m** and confirm with **Drive**: robot drives 1 m forward in Safe mode and stops cleanly; touch
    the screen mid-run to verify immediate emergency stop.
-6. Emergency stop while holding the app joystick: the robot must stay still. Hold circle C for one second to release;
+6. Emergency stop while holding the app joystick: the robot must stay still. Hold **Hold to release** to release;
    it must only drive again after the joystick was let go.
+
+## Wi-Fi setup
+
+Without saved Wi-Fi, or when the saved Wi-Fi does not answer within 15 seconds after a start, the Core2 opens the network
+`IRobot-setup` with the setup page on `http://192.168.4.1`. To change something later, tap **Tools** > **Wi-Fi setup**.
+Tap it again to leave without saving.
+
+The page shows the saved values, except the password, API key and pairing token: it only tells that they are saved, and
+an empty field keeps them. The direct server is off during setup, because both use port 80 and the network is open.
 
 ## Emergency stop
 
-A touch on the screen, circle A or the side power button stops the robot and latches. Until the stop is released on the
-robot (hold circle C for one second), drive, dock, mapping and run commands from the app or server are refused. A
+- **Robot moving:** the whole screen turns red and a touch anywhere stops it. This also shows when the wheels turn
+  without a command from the M5, for example while the robot drives to its dock.
+- **Robot standing still:** the red STOP bar at the bottom works on every page. The three printed circles below the
+  screen belong to the bar.
+- The side power button always stops too, but only when you let it go.
+
+The stop latches. To release it, press **Hold to release** for 1.5 seconds. The touch that stopped the robot cannot release
+it, and sliding off the button or adding a second finger cancels. The rules live in `lib/RoombaOI/src/TouchScreen.h` and
+are tested in `test/test_touch`.
+
+Until the stop is released on the robot, drive, dock, mapping and run commands from the app or server are refused. A
 restart of the Core2 also clears the latch.

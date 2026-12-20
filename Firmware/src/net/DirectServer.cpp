@@ -4,6 +4,7 @@
 #include <esp_http_server.h>
 #include <esp_https_server.h>
 
+#include <algorithm>
 #include <vector>
 
 #include "Protocol.h"
@@ -12,6 +13,7 @@ namespace irb {
 
 namespace {
 DirectServer* g_instance = nullptr;
+constexpr size_t kStackBytes = 8192;  // the firmware update runs in the same task
 constexpr const char* kStatusPage =
     "<!doctype html><html><body style='font-family:sans-serif'><h3>IRobot M5Stack Core2</h3>"
     "<p>WebSocket endpoint: <code>/ws</code></p></body></html>";
@@ -138,6 +140,7 @@ bool DirectServer::begin(const std::string& certPem, const std::string& keyPem, 
         conf.prvtkey_pem = reinterpret_cast<const uint8_t*>(keyPem.c_str());
         conf.prvtkey_len = keyPem.size() + 1;
         conf.httpd.max_open_sockets = 2;
+        conf.httpd.stack_size = std::max<size_t>(conf.httpd.stack_size, kStackBytes);
         if (httpd_ssl_start(&handle, &conf) == ESP_OK) {
             tlsActive_ = true;
         }
@@ -146,6 +149,7 @@ bool DirectServer::begin(const std::string& certPem, const std::string& keyPem, 
     if (!handle) {
         httpd_config_t conf = HTTPD_DEFAULT_CONFIG();
         conf.max_open_sockets = 2;
+        conf.stack_size = kStackBytes;
         if (httpd_start(&handle, &conf) != ESP_OK) {
             return false;
         }
@@ -181,6 +185,14 @@ bool DirectServer::begin(const std::string& certPem, const std::string& keyPem, 
 
 void DirectServer::sendText(const std::string& json) {
     if (!server_ || activeFd_ < 0) return;
+#ifdef CONFIG_HTTPD_WS_SUPPORT
+    // A client that vanished leaves its socket number behind, and an ordinary page request can get that number.
+    if (httpd_ws_get_fd_info(static_cast<httpd_handle_t>(server_), activeFd_) != HTTPD_WS_CLIENT_WEBSOCKET) {
+        activeFd_ = -1;
+        authed_ = false;
+        return;
+    }
+#endif
     sendFrame(static_cast<httpd_handle_t>(server_), activeFd_, json);
 }
 

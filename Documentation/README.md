@@ -18,6 +18,7 @@ edited once accepted.
 
 ## Decision records (`Research/`)
 
+- [2026-12-23 — Touch buttons on the Core2 screen](Research/2026-12-23-core2-touch-buttons.md)
 - [2026-12-22 — Separate Azure DevOps project](Research/2026-12-22-separate-azure-devops-project.md)
 - [2026-12-22 — Hosting on the NAS with Docker](Research/2026-12-22-hosting-nas-docker.md)
 - [2026-12-22 — M5Stack Core2 replaces the M5StickC Plus](Research/2026-12-22-core2-replaces-stickc-plus.md)

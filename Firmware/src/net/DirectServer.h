@@ -17,6 +17,8 @@ public:
     void sendText(const std::string& json);
     bool hasClient() const { return activeFd_ >= 0; }
     bool isTls() const { return tlsActive_; }
+    /// The httpd_handle_t, for other pages on the same server. nullptr when it did not start.
+    void* handle() const { return server_; }
 
 private:
     void* server_ = nullptr;
