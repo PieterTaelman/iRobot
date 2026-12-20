@@ -118,6 +118,31 @@ export interface RobotLogEvent {
   msg: string;
 }
 
+/** One shape on the robot's own display; `center` and `left` are text. */
+export interface RobotScreenItem {
+  kind: 'fill' | 'outline' | 'center' | 'left';
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  radius: number;
+  font: number;
+  color: string;
+  text: string | null;
+}
+
+export interface RobotScreen {
+  width: number;
+  height: number;
+  background: string;
+  items: RobotScreenItem[];
+}
+
+export interface RobotScreenEvent {
+  robotId: string;
+  screen: RobotScreen;
+}
+
 export interface RobotStatus {
   robotId: string;
   connected: boolean;

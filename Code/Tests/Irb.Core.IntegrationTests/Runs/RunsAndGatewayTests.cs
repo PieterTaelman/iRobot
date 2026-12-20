@@ -9,6 +9,8 @@ using Irb.Core.Contracts.Remote;
 using Irb.Core.Contracts.Robots;
 using Irb.Core.Contracts.Runs;
 using Irb.Core.IntegrationTests.Infrastructure;
+using Microsoft.AspNetCore.Http.Connections;
+using Microsoft.AspNetCore.SignalR.Client;
 using Shouldly;
 
 namespace Irb.Core.IntegrationTests.Runs;
@@ -99,6 +101,36 @@ public sealed class RunsAndGatewayTests
         status.Connected.ShouldBeTrue();
         status.Telemetry.ShouldNotBeNull();
         status.Telemetry.BatteryPercent.ShouldBe(88);
+
+        // The robot's own display reaches the web app through the hub.
+        var screenReceived = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var hub = new HubConnectionBuilder()
+            .WithUrl("http://localhost/hubs/robot", options =>
+            {
+                options.HttpMessageHandlerFactory = _ => _factory.Server.CreateHandler();
+                options.Transports = HttpTransportType.LongPolling;
+            })
+            .Build();
+        hub.On<JsonElement>("robotScreen", payload => screenReceived.TrySetResult(payload));
+        await hub.StartAsync(ct);
+        await SendJsonAsync(socket, new
+        {
+            t = "screen",
+            w = 320,
+            h = 240,
+            bg = "#000000",
+            items = new object[]
+            {
+                new { k = "fill", x = 0, y = 180, w = 320, h = 60, c = "#d01818", r = 8 },
+                new { k = "center", x = 160, y = 210, w = 120, font = 2, c = "#ffffff", text = "STOP" },
+            },
+        }, ct);
+        var screenEvent = await screenReceived.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        screenEvent.GetProperty("robotId").GetGuid().ShouldBe(robot.Id);
+        var screenItems = screenEvent.GetProperty("screen").GetProperty("items");
+        screenItems.GetArrayLength().ShouldBe(2);
+        screenItems[0].GetProperty("radius").GetInt32().ShouldBe(8);
+        screenItems[1].GetProperty("text").GetString().ShouldBe("STOP");
 
         // Remote relay drive command reaches robot socket.
         var driveResp = await _client.PostAsJsonAsync(

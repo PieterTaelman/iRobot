@@ -7,6 +7,7 @@ import {
   RecordingPointsEvent,
   RobotConnectionEvent,
   RobotLogEvent,
+  RobotScreenEvent,
   RobotTelemetryEvent,
   RunStatusChangedEvent,
 } from '../robot-link/robot-link.models';
@@ -23,5 +24,6 @@ export const robotHubEvents = eventGroup({
     recordingPoints: type<RecordingPointsEvent>(),
     recordingClosed: type<RecordingClosedEvent>(),
     robotEvent: type<RobotLogEvent>(),
+    robotScreen: type<RobotScreenEvent>(),
   },
 });

@@ -1,0 +1,55 @@
+<div class="irb-card flex flex-col gap-3">
+  <div class="text-sm font-bold text-irb-text">M5Stack screen</div>
+  @if (screen(); as s) {
+    <svg
+      role="img"
+      aria-label="Live screen of the M5Stack"
+      class="block w-full rounded-xl"
+      font-family="Arial, Helvetica, sans-serif"
+      [attr.viewBox]="'0 0 ' + s.width + ' ' + s.height"
+    >
+      <rect [attr.width]="s.width" [attr.height]="s.height" [attr.fill]="s.background" />
+      @for (item of s.items; track $index) {
+        @switch (item.kind) {
+          @case ('fill') {
+            <rect
+              [attr.x]="item.x"
+              [attr.y]="item.y"
+              [attr.width]="item.width"
+              [attr.height]="item.height"
+              [attr.rx]="item.radius"
+              [attr.fill]="item.color"
+            />
+          }
+          @case ('outline') {
+            <rect
+              fill="none"
+              [attr.x]="item.x + 0.5"
+              [attr.y]="item.y + 0.5"
+              [attr.width]="item.width - 1"
+              [attr.height]="item.height - 1"
+              [attr.stroke]="item.color"
+            />
+          }
+          @default {
+            <text
+              lengthAdjust="spacingAndGlyphs"
+              [attr.x]="item.x"
+              [attr.y]="item.kind === 'center' ? item.y : item.y + baselines[item.font]"
+              [attr.text-anchor]="item.kind === 'center' ? 'middle' : 'start'"
+              [attr.dominant-baseline]="item.kind === 'center' ? 'central' : null"
+              [attr.textLength]="item.width"
+              [attr.font-size]="fontSizes[item.font]"
+              [attr.font-weight]="item.font === 0 ? 400 : 700"
+              [attr.fill]="item.color"
+              >{{ item.text }}</text
+            >
+          }
+        }
+      }
+    </svg>
+    <p class="m-0 text-xs text-irb-muted">Live view only. Use the M5Stack itself to press buttons.</p>
+  } @else {
+    <p class="m-0 text-xs text-irb-muted">No picture yet. It appears within a few seconds when the M5Stack is online.</p>
+  }
+</div>
