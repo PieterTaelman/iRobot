@@ -1,0 +1,29 @@
+<p-toast position="top-center" />
+
+<header
+  class="sticky top-0 z-10 flex h-[var(--irb-topbar-height)] items-center justify-between border-b border-irb-border bg-irb-panel px-4"
+>
+  <a routerLink="/robots" class="font-display text-lg font-bold tracking-tight text-irb-text no-underline">IRobot</a>
+  <span class="irb-chip" [class.is-ok]="isOnline()">
+    {{ connectionLabel() }}
+  </span>
+</header>
+
+<main class="min-h-[calc(100vh-var(--irb-topbar-height))]">
+  <router-outlet />
+</main>
+
+<nav
+  aria-label="Primary navigation"
+  class="fixed inset-x-0 bottom-0 z-20 flex h-[calc(var(--irb-tabbar-height)+env(safe-area-inset-bottom))] items-stretch border-t border-irb-border bg-irb-panel pb-[env(safe-area-inset-bottom)]"
+>
+  @for (tab of tabs; track tab.route) {
+    <a
+      [routerLink]="tab.route"
+      routerLinkActive="text-irb-accent font-semibold bg-irb-accent-soft"
+      class="irb-touch flex flex-1 items-center justify-center text-xs font-medium text-irb-muted no-underline"
+    >
+      {{ tab.label }}
+    </a>
+  }
+</nav>

@@ -1,0 +1,3 @@
+# Table scripts in dependency order (parents before children), relative to Irb.Database/.
+dbo/Tables/Robot.sql
+dbo/Tables/Quartz.sql

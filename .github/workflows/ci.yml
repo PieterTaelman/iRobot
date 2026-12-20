@@ -1,0 +1,98 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  version:
+    name: version
+    runs-on: ubuntu-latest
+    outputs:
+      semVer: ${{ steps.gitversion.outputs.semVer }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: gittools/actions/gitversion/setup@v4
+        with:
+          versionSpec: '6.x'
+
+      - id: gitversion
+        uses: gittools/actions/gitversion/execute@v4
+
+  backend:
+    name: backend (build + tests)
+    runs-on: ubuntu-latest
+    needs: version
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore
+        run: bash .github/scripts/run.sh dotnet restore IRobot.slnx
+
+      - name: Build (warnings are errors)
+        run: bash .github/scripts/run.sh dotnet build IRobot.slnx --no-restore -c Release -p:Version=${{ needs.version.outputs.semVer }}
+
+      - name: Unit tests
+        run: bash .github/scripts/run.sh dotnet test --project Code/Tests/Irb.Core.UnitTests/Irb.Core.UnitTests.csproj --no-build -c Release
+
+      - name: Integration tests
+        run: bash .github/scripts/run.sh dotnet test --project Code/Tests/Irb.Core.IntegrationTests/Irb.Core.IntegrationTests.csproj --no-build -c Release
+
+  frontend:
+    name: frontend (lint + test + build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Client-Web
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: Install dependencies
+        run: bash ../.github/scripts/run.sh sh -c 'if [ -f package-lock.json ]; then npm ci; else npm install; fi'
+      - run: bash ../.github/scripts/run.sh npm run lint
+      - run: bash ../.github/scripts/run.sh npm run format:check
+      - run: bash ../.github/scripts/run.sh npm test
+      - run: bash ../.github/scripts/run.sh npm run build
+
+  firmware:
+    name: firmware (native tests + ESP32 build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Firmware
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install PlatformIO
+        run: pip install platformio
+
+      - name: Native unit tests
+        run: bash ../.github/scripts/run.sh pio test -e native
+
+      - name: Build M5StickC Plus firmware
+        run: bash ../.github/scripts/run.sh pio run -e stickcplus

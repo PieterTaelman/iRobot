@@ -1,0 +1,3 @@
+# GitVersion 6: main produces release versions, feature branches get pre-release tags.
+workflow: GitHubFlow/v1
+next-version: 0.1.0

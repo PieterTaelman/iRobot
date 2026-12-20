@@ -1,0 +1,63 @@
+<section class="irb-page">
+  <div class="flex items-center justify-between gap-3">
+    <h1 class="irb-page-title">Robots</h1>
+    <a
+      routerLink="/robots/new"
+      class="irb-touch inline-flex items-center justify-center rounded-xl bg-irb-accent px-4 text-sm font-semibold text-white no-underline"
+    >
+      + Add robot
+    </a>
+  </div>
+
+  <div class="irb-card">
+    <label for="robot-search" class="sr-only">Search robots</label>
+    <input
+      id="robot-search"
+      pInputText
+      type="search"
+      class="w-full"
+      placeholder="Search by name, host or firmware…"
+      [value]="search()"
+      (input)="onSearch($event)"
+    />
+  </div>
+
+  @if (store.loading()) {
+    <div class="irb-card text-center text-irb-muted">Loading robots…</div>
+  } @else if (store.robots().length === 0) {
+    <div class="irb-card flex flex-col items-center gap-3 py-8 text-center">
+      <p class="m-0 text-irb-muted">No robots registered yet.</p>
+      <a
+        routerLink="/robots/new"
+        class="irb-touch inline-flex items-center justify-center rounded-xl bg-irb-accent px-5 text-sm font-semibold text-white no-underline"
+      >
+        Register Roomba
+      </a>
+    </div>
+  } @else {
+    <div class="flex flex-col gap-3">
+      @for (robot of store.robots(); track robot.id) {
+        <a
+          [routerLink]="['/robots', robot.id]"
+          class="irb-card irb-touch flex items-center justify-between gap-3 text-irb-text no-underline"
+        >
+          <div class="min-w-0">
+            <div class="truncate font-semibold">{{ robot.name }}</div>
+            <div class="truncate text-xs text-irb-muted">
+              {{ robot.directHost ?? 'No LAN host set' }} · max {{ robot.maxDriveSpeedMmPerSec }} mm/s
+            </div>
+          </div>
+          <div class="flex flex-col items-end gap-1">
+            <span class="irb-chip" [class.is-ok]="robot.lastSeenAt !== null">
+              @if (robot.lastSeenAt) {
+                Seen {{ robot.lastSeenAt | date: 'shortTime' }}
+              } @else {
+                Never seen
+              }
+            </span>
+          </div>
+        </a>
+      }
+    </div>
+  }
+</section>

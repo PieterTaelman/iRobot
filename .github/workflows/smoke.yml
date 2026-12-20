@@ -1,0 +1,57 @@
+name: smoke
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Aspire AppHost smoke test
+    runs-on: ubuntu-latest
+    env:
+      Parameters__sql-password: SmokeTestPassword!123
+      DOTNET_ENVIRONMENT: Development
+      ASPNETCORE_ENVIRONMENT: Development
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: Trust HTTPS dev cert
+        run: dotnet dev-certs https --trust || dotnet dev-certs https
+
+      - name: Install Angular packages
+        working-directory: Client-Web
+        run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+
+      - name: Build AppHost
+        run: dotnet build Code/Server/Irb.AppHost/Irb.AppHost.csproj
+
+      - name: Start AppHost and verify endpoints
+        run: |
+          nohup dotnet run --project Code/Server/Irb.AppHost/Irb.AppHost.csproj --no-build --launch-profile https > apphost.log 2>&1 &
+          APPHOST_PID=$!
+          trap 'kill $APPHOST_PID 2>/dev/null || true; cat apphost.log' EXIT
+
+          for i in $(seq 1 180); do
+            api_code=$(curl -ks -o /dev/null -w '%{http_code}' https://localhost:7101/health/ready || true)
+            web_code=$(curl -ks -o /dev/null -w '%{http_code}' http://localhost:3000/ || true)
+            if [ "$api_code" = "200" ] && [ "$web_code" = "200" ]; then
+              echo "API and Angular ready!"
+              break
+            fi
+            sleep 5
+          done
+
+          curl -ksf https://localhost:7101/health/ready
+          curl -ksf https://localhost:7101/api/v1/robots | grep -q "Roomba 965"
+          curl -ksf https://localhost:7101/openapi/v1.json > /dev/null
+          curl -ksf https://localhost:7101/scalar > /dev/null

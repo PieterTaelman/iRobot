@@ -1,0 +1,36 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path="AGENTS.md" />
+    <File Path="CLAUDE.md" />
+    <File Path="README.md" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Build.targets" />
+    <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
+    <File Path="NuGet.config" />
+    <File Path=".editorconfig" />
+  </Folder>
+  <Folder Name="/Libraries/">
+    <Project Path="Code/Libraries/Irb.Core.Domain/Irb.Core.Domain.csproj" />
+    <Project Path="Code/Libraries/Irb.Core.Contracts/Irb.Core.Contracts.csproj" />
+    <Project Path="Code/Libraries/Irb.Core.Application/Irb.Core.Application.csproj" />
+    <Project Path="Code/Libraries/Irb.Core.Infrastructure/Irb.Core.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/Server/">
+    <Project Path="Code/Server/Irb.WebApi/Irb.WebApi.csproj" />
+    <Project Path="Code/Server/Irb.ServiceDefaults/Irb.ServiceDefaults.csproj" />
+    <Project Path="Code/Server/Irb.AppHost/Irb.AppHost.csproj" />
+  </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="Code/Tests/Irb.Core.UnitTests/Irb.Core.UnitTests.csproj" />
+    <Project Path="Code/Tests/Irb.Core.IntegrationTests/Irb.Core.IntegrationTests.csproj" />
+  </Folder>
+  <Folder Name="/Database/">
+    <!-- SSDT project: dotnet build cannot build it, so the solution skips it. Build it in Visual Studio with
+         right-click > Build. Visual Studio may rewrite these lines to <Build />; keep Project="false" or CI fails. -->
+    <Project Path="Code/Database/Irb.Database/Irb.Database.sqlproj" Type="00d1a9c2-b5f0-4af3-8072-f6c62b433612">
+      <Build Project="false" />
+      <Deploy Project="false" />
+    </Project>
+  </Folder>
+</Solution>

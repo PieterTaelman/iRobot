@@ -1,0 +1,6 @@
+<Project>
+  <!-- Let the unit tests reach internal types of the core libraries. -->
+  <ItemGroup Condition="$(MSBuildProjectName.StartsWith('Irb.Core.')) And !$(MSBuildProjectName.EndsWith('Tests'))">
+    <InternalsVisibleTo Include="Irb.Core.UnitTests" />
+  </ItemGroup>
+</Project>

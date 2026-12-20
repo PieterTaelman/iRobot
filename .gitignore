@@ -1,0 +1,45 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+*.rsuser
+.vs/
+*.DotSettings.user
+TestResults/
+*.trx
+*.received.*
+artifacts/
+
+# SSDT: Visual Studio keeps these model caches locked while the .sqlproj is open.
+*.dbmdl
+*.jfm
+
+# PlatformIO / Firmware
+Firmware/.pio/
+Firmware/.vscode/
+
+# Rider / VS Code
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Node / Angular
+node_modules/
+dist/
+.angular/
+coverage/
+playwright-report/
+test-results/
+screenshots/
+blob-report/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Secrets & certificates
+*.pfx
+*.key
+.env
+.env.*

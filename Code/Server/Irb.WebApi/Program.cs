@@ -1,0 +1,93 @@
+using System.Text.Json.Serialization;
+using Asp.Versioning;
+using Irb.Core.Application;
+using Irb.Core.Application.Common.Abstractions;
+using Irb.Core.Application.Common.Behaviors;
+using Irb.Core.Infrastructure;
+using Irb.WebApi;
+using Irb.WebApi.ErrorHandling;
+using Irb.WebApi.Realtime;
+using Irb.WebApi.Security;
+using Mediator;
+using Scalar.AspNetCore;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddServiceDefaults();
+
+builder.Services.AddApplication();
+builder.Services.AddInfrastructure(builder.Configuration);
+
+// Mediator is registered here because its source generator runs in this (outermost) project.
+builder.Services.AddMediator((MediatorOptions options) =>
+{
+    // Scoped, because handlers use scoped repositories and the DbContext.
+    options.ServiceLifetime = ServiceLifetime.Scoped;
+    options.Assemblies = [typeof(ApplicationAssemblyMarker), typeof(WebApiAssemblyMarker)];
+    options.PipelineBehaviors = [typeof(LoggingBehavior<,>), typeof(ValidationBehavior<,>)];
+});
+
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
+
+builder.Services
+    .AddControllers()
+    .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+
+builder.Services
+    .AddApiVersioning(options =>
+    {
+        options.DefaultApiVersion = new ApiVersion(1, 0);
+        options.ReportApiVersions = true;
+        // The version is always part of the URL (api/v1/...), so only read it from there.
+        options.ApiVersionReader = new UrlSegmentApiVersionReader();
+    })
+    .AddMvc()
+    .AddApiExplorer(options =>
+    {
+        options.GroupNameFormat = "'v'VVV";
+        options.SubstituteApiVersionInUrl = true;
+    })
+    .AddOpenApi();
+
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
+
+builder.Services.AddSignalR();
+
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
+    .WithOrigins(allowedOrigins)
+    .AllowAnyHeader()
+    .AllowAnyMethod()
+    .AllowCredentials()));
+
+var app = builder.Build();
+
+app.UseExceptionHandler();
+app.UseStatusCodePages();
+
+if (app.Environment.IsDevelopment())
+{
+    app.MapOpenApi().WithDocumentPerVersion();
+    app.MapScalarApiReference();
+}
+
+app.UseHttpsRedirection();
+app.UseCors();
+
+// In production the Angular build sits in wwwroot, so one container serves API and web app.
+app.UseStaticFiles();
+
+app.MapControllers();
+app.MapHub<RobotHub>(RobotHub.Path);
+app.MapDefaultEndpoints();
+
+app.MapFallbackToFile("index.html");
+
+await app.RunAsync();
+
+/// <summary>
+/// Exposed so integration tests can start the API with WebApplicationFactory.
+/// </summary>
+public partial class Program;

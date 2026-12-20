@@ -1,0 +1,14 @@
+name: cd
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-placeholder:
+    name: Beelink deployment (configured in Phase 7)
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Podman Beelink deployment is implemented in Phase 7."

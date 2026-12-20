@@ -1,0 +1,21 @@
+<Project Sdk="MSTest.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Irb.Core.IntegrationTests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Server\Irb.WebApi\Irb.WebApi.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Testcontainers.MsSql" />
+    <PackageReference Include="Shouldly" />
+    <PackageReference Include="Microsoft.Data.SqlClient" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Reuse the AppHost schema builder so tests create the database exactly like local dev does. -->
+    <Compile Include="..\..\Server\Irb.AppHost\Database\DatabaseSchemaScript.cs" Link="Database\DatabaseSchemaScript.cs" />
+  </ItemGroup>
+</Project>
