@@ -12,48 +12,56 @@
 @import '@fontsource/space-grotesk/latin-700.css';
 
 :root {
-  --irb-bg: #f1f3f6;
+  --irb-bg: #f3f5f8;
   --irb-panel: #ffffff;
-  --irb-subtle: #eef1f5;
-  --irb-panel-alt: #f7f8fa;
-  --irb-border: #e3e7ec;
-  --irb-divider: #e9edf2;
-  --irb-strong: #d9dee5;
-  --irb-text: #15202b;
-  --irb-text-muted: #5b6675;
-  --irb-accent: #2b50d8;
-  --irb-accent-hover: #1e3ba8;
+  --irb-subtle: #edf0f5;
+  --irb-panel-alt: #f8f9fb;
+  --irb-border: #e3e8ef;
+  --irb-divider: #eaeef4;
+  --irb-strong: #d4dce6;
+  --irb-text: #1c2128;
+  --irb-text-muted: #667080;
+  --irb-accent: #f16622;
+  --irb-accent-hover: #d95314;
   --irb-accent-contrast: #ffffff;
-  --irb-accent-soft: #e7ecfd;
-  --irb-ok: #0f7a43;
-  --irb-ok-soft: #ddf3e6;
-  --irb-danger: #c02d1c;
-  --irb-danger-soft: #fbe4e0;
-  --irb-hover: #eef1f5;
-  --irb-topbar-height: 56px;
-  --irb-tabbar-height: 64px;
+  --irb-accent-soft: #fff1ea;
+  --irb-charcoal: #35393f;
+  --irb-charcoal-hover: #262a2f;
+  --irb-charcoal-contrast: #ffffff;
+  --irb-ok: #10b981;
+  --irb-ok-soft: #e6f9f1;
+  --irb-danger: #e53935;
+  --irb-danger-soft: #fdecea;
+  --irb-grid-line: rgba(148, 163, 184, 0.2);
+  --irb-hover: #edf0f5;
+  --irb-topbar-height: 60px;
+  --irb-tabbar-height: 68px;
   color-scheme: light;
 }
 
 .app-dark {
-  --irb-bg: #0f141a;
-  --irb-panel: #1a212b;
-  --irb-subtle: #242c38;
-  --irb-panel-alt: #161c24;
+  --irb-bg: #11151b;
+  --irb-panel: #1a2028;
+  --irb-subtle: #242c37;
+  --irb-panel-alt: #151a22;
   --irb-border: #2a3340;
   --irb-divider: #252d38;
   --irb-strong: #3a4452;
   --irb-text: #e6eaf0;
   --irb-text-muted: #9aa5b4;
-  --irb-accent: #7b93ff;
-  --irb-accent-hover: #9aadff;
-  --irb-accent-contrast: #0b1020;
-  --irb-accent-soft: #232d52;
-  --irb-ok: #45d08e;
-  --irb-ok-soft: #14301f;
-  --irb-danger: #ff8070;
-  --irb-danger-soft: #3b1d19;
-  --irb-hover: #242c38;
+  --irb-accent: #ff7a38;
+  --irb-accent-hover: #f16622;
+  --irb-accent-contrast: #ffffff;
+  --irb-accent-soft: #3a2318;
+  --irb-charcoal: #2c333d;
+  --irb-charcoal-hover: #38414e;
+  --irb-charcoal-contrast: #ffffff;
+  --irb-ok: #34d399;
+  --irb-ok-soft: #123326;
+  --irb-danger: #ff7875;
+  --irb-danger-soft: #3b1d1d;
+  --irb-grid-line: rgba(148, 163, 184, 0.08);
+  --irb-hover: #242c37;
   color-scheme: dark;
 }
 
@@ -65,7 +73,10 @@
   --color-irb-text: var(--irb-text);
   --color-irb-muted: var(--irb-text-muted);
   --color-irb-accent: var(--irb-accent);
+  --color-irb-accent-hover: var(--irb-accent-hover);
   --color-irb-accent-soft: var(--irb-accent-soft);
+  --color-irb-charcoal: var(--irb-charcoal);
+  --color-irb-charcoal-hover: var(--irb-charcoal-hover);
   --color-irb-ok: var(--irb-ok);
   --color-irb-ok-soft: var(--irb-ok-soft);
   --color-irb-danger: var(--irb-danger);
@@ -101,6 +112,14 @@ body {
 }
 
 @layer components {
+  .irb-grid-bg {
+    background-color: var(--irb-bg);
+    background-image:
+      linear-gradient(to right, var(--irb-grid-line) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--irb-grid-line) 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
+
   .irb-page {
     display: flex;
     flex-direction: column;
@@ -117,17 +136,118 @@ body {
     font-size: 1.625rem;
     font-weight: 700;
     line-height: 1.15;
+    letter-spacing: -0.02em;
   }
 
   .irb-card {
     background: var(--irb-panel);
-    border-radius: 18px;
+    border-radius: 20px;
     padding: 1rem;
+    box-shadow: 0 2px 12px rgba(15, 23, 42, 0.05);
+  }
+
+  .irb-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 48px;
+    min-height: 48px;
+    border-radius: 16px;
+    background: var(--irb-panel);
+    color: var(--irb-text);
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08);
+    transition:
+      transform 120ms ease,
+      background-color 120ms ease;
+    cursor: pointer;
+    border: 0;
+  }
+
+  .irb-icon-btn:active {
+    transform: scale(0.95);
+  }
+
+  .irb-icon-btn.is-dark {
+    background: var(--irb-charcoal);
+    color: var(--irb-charcoal-contrast);
+  }
+
+  .irb-icon-btn.is-dark:hover {
+    background: var(--irb-charcoal-hover);
+  }
+
+  .irb-btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 54px;
+    padding: 0 1.25rem;
+    border-radius: 16px;
+    border: 0;
+    background: var(--irb-accent);
+    color: var(--irb-accent-contrast);
+    font-weight: 700;
+    font-size: 0.95rem;
+    cursor: pointer;
+    text-decoration: none;
+    transition:
+      transform 120ms ease,
+      background-color 120ms ease,
+      opacity 120ms ease;
+  }
+
+  .irb-btn-primary:hover:not(:disabled) {
+    background: var(--irb-accent-hover);
+  }
+
+  .irb-btn-primary:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+
+  .irb-btn-primary:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .irb-btn-charcoal {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 54px;
+    padding: 0 1.25rem;
+    border-radius: 16px;
+    border: 0;
+    background: var(--irb-charcoal);
+    color: var(--irb-charcoal-contrast);
+    font-weight: 700;
+    font-size: 0.95rem;
+    cursor: pointer;
+    text-decoration: none;
+    transition:
+      transform 120ms ease,
+      background-color 120ms ease,
+      opacity 120ms ease;
+  }
+
+  .irb-btn-charcoal:hover:not(:disabled) {
+    background: var(--irb-charcoal-hover);
+  }
+
+  .irb-btn-charcoal:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+
+  .irb-btn-charcoal:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
   }
 
   .irb-chip {
     display: inline-flex;
     align-items: center;
+    gap: 0.375rem;
     padding: 4px 10px;
     border-radius: 999px;
     background: var(--irb-subtle);
@@ -144,6 +264,11 @@ body {
   .irb-chip.is-danger {
     background: var(--irb-danger-soft);
     color: var(--irb-danger);
+  }
+
+  .irb-chip.is-accent {
+    background: var(--irb-accent-soft);
+    color: var(--irb-accent);
   }
 
   .irb-touch {

@@ -2,13 +2,16 @@ import {
   AfterViewInit,
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
   effect,
+  inject,
   input,
   output,
   viewChild,
 } from '@angular/core';
 import { GeoPoint } from '../../core/robot-link/robot-link.models';
+import { AppSettingsStore } from '../../features/settings/data-access/app-settings-store';
 
 export interface CanvasArea {
   id: string;
@@ -16,6 +19,7 @@ export interface CanvasArea {
   polygon: GeoPoint[];
   cleanByDefault?: boolean;
   selected?: boolean;
+  orderBadge?: number;
 }
 
 export interface CanvasChannel {
@@ -31,33 +35,107 @@ export interface CanvasPose {
   theta: number;
 }
 
+interface CanvasPalette {
+  bg: string;
+  grid: string;
+  areaFill: string;
+  areaStroke: string;
+  areaSelectedFill: string;
+  areaSelectedStroke: string;
+  areaLabel: string;
+  areaLabelSelected: string;
+  channelBase: string;
+  channelDash: string;
+  noGoFill: string;
+  noGoStroke: string;
+  trail: string;
+  livePath: string;
+  dockBg: string;
+  dockFg: string;
+  robotBody: string;
+  robotRing: string;
+  robotAccent: string;
+}
+
+const LIGHT_PALETTE: CanvasPalette = {
+  bg: '#f3f5f8',
+  grid: 'rgba(148, 163, 184, 0.22)',
+  areaFill: '#dce3ec',
+  areaStroke: '#9aa8ba',
+  areaSelectedFill: '#c9daf6',
+  areaSelectedStroke: '#f16622',
+  areaLabel: '#3d4a5c',
+  areaLabelSelected: '#1c2128',
+  channelBase: '#98a6b8',
+  channelDash: '#ffffff',
+  noGoFill: 'rgba(241, 102, 34, 0.18)',
+  noGoStroke: '#f16622',
+  trail: '#0ea5e9',
+  livePath: '#f16622',
+  dockBg: '#262a2f',
+  dockFg: '#ffffff',
+  robotBody: '#2b313a',
+  robotRing: '#ffffff',
+  robotAccent: '#f16622',
+};
+
+const DARK_PALETTE: CanvasPalette = {
+  bg: '#131820',
+  grid: 'rgba(148, 163, 184, 0.1)',
+  areaFill: 'rgba(100, 116, 139, 0.26)',
+  areaStroke: '#64748b',
+  areaSelectedFill: 'rgba(241, 102, 34, 0.24)',
+  areaSelectedStroke: '#ff7a38',
+  areaLabel: '#cbd5e1',
+  areaLabelSelected: '#f8fafc',
+  channelBase: '#475569',
+  channelDash: '#cbd5e1',
+  noGoFill: 'rgba(255, 122, 56, 0.22)',
+  noGoStroke: '#ff7a38',
+  trail: '#38bdf8',
+  livePath: '#ff7a38',
+  dockBg: '#e2e8f0',
+  dockFg: '#131820',
+  robotBody: '#f8fafc',
+  robotRing: '#131820',
+  robotAccent: '#ff7a38',
+};
+
 /**
- * Interactive 2D map canvas (dock at origin, +X forward, +Y left).
- * Renders work areas (green), no-go zones (red hatched), channels (dashed amber),
- * live recording path, cleaning trail, and robot pose. Supports pan/zoom and touch
- * rectangle drawing for new no-go zones.
+ * Theme-aware 2D architectural blueprint map canvas (dock at origin, +X forward, +Y left).
+ * Renders work areas, numbered sequence badges, no-go zones, dashed transit channels,
+ * live recording path, driving trail, and top-down robot pose.
  */
 @Component({
   selector: 'irb-map-canvas',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
-    class:
-      'block relative w-full touch-none select-none overflow-hidden rounded-xl border border-irb-border bg-slate-950',
+    class: 'block relative w-full touch-none select-none overflow-hidden',
+    '[class.h-full]': 'fillHeight()',
+    '[class.rounded-2xl]': '!fillHeight()',
+    '[class.border]': '!fillHeight()',
+    '[class.border-irb-border]': '!fillHeight()',
   },
   template: `
     <canvas
       #canvas
-      class="block h-full w-full"
-      [style.height.px]="height()"
+      class="block w-full"
+      [class.h-full]="fillHeight()"
+      [style.height.px]="fillHeight() ? null : height()"
       (pointerdown)="onPointerDown($event)"
       (pointermove)="onPointerMove($event)"
       (pointerup)="onPointerUp($event)"
+      (pointercancel)="onPointerUp($event)"
       (wheel)="onWheel($event)"
     ></canvas>
   `,
 })
 export class MapCanvas implements AfterViewInit {
+  private readonly settings = inject(AppSettingsStore);
+  private readonly destroyRef = inject(DestroyRef);
+
   readonly height = input<number>(300);
+  readonly fillHeight = input<boolean>(false);
   readonly workAreas = input<readonly CanvasArea[]>([]);
   readonly noGoZones = input<readonly CanvasArea[]>([]);
   readonly channels = input<readonly CanvasChannel[]>([]);
@@ -70,11 +148,14 @@ export class MapCanvas implements AfterViewInit {
   readonly rectDrawn = output<GeoPoint[]>();
 
   private readonly canvasRef = viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
-  private scale = 0.08; // pixels per mm
+  private resizeObserver?: ResizeObserver;
+  private scale = 0.08;
   private offsetX = 0;
   private offsetY = 0;
   private initialized = false;
   private dragging = false;
+  private startPx = 0;
+  private startPy = 0;
   private lastPx = 0;
   private lastPy = 0;
   private rectStart: GeoPoint | null = null;
@@ -82,7 +163,7 @@ export class MapCanvas implements AfterViewInit {
 
   constructor() {
     effect(() => {
-      // Trigger redraw whenever any reactive input changes.
+      // Trigger redraw whenever reactive data or theme changes.
       this.workAreas();
       this.noGoZones();
       this.channels();
@@ -90,6 +171,8 @@ export class MapCanvas implements AfterViewInit {
       this.trail();
       this.pose();
       this.height();
+      this.fillHeight();
+      this.settings.isDarkMode();
       if (this.initialized) {
         this.render();
       }
@@ -100,32 +183,50 @@ export class MapCanvas implements AfterViewInit {
     this.initialized = true;
     this.fitToContent();
     this.render();
+
+    const canvas = this.canvasRef().nativeElement;
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => {
+        if (this.initialized) {
+          this.render();
+        }
+      });
+      this.resizeObserver.observe(canvas);
+      this.destroyRef.onDestroy(() => this.resizeObserver?.disconnect());
+    }
+  }
+
+  recenter(): void {
+    this.fitToContent();
+    this.render();
   }
 
   fitToContent(): void {
     const canvas = this.canvasRef().nativeElement;
     const width = canvas.clientWidth || 360;
-    const height = this.height();
+    const height = this.fillHeight() ? canvas.clientHeight || 360 : this.height();
 
     const pts: GeoPoint[] = [{ x: 0, y: 0 }];
     for (const a of this.workAreas()) pts.push(...a.polygon);
     for (const z of this.noGoZones()) pts.push(...z.polygon);
     for (const c of this.channels()) pts.push(...c.polyline);
     pts.push(...this.livePath(), ...this.trail());
+    const p = this.pose();
+    if (p) pts.push({ x: p.x, y: p.y });
 
     let minX = -1000;
     let maxX = 2000;
     let minY = -1000;
     let maxY = 1500;
     if (pts.length > 1) {
-      minX = Math.min(...pts.map((p) => p.x));
-      maxX = Math.max(...pts.map((p) => p.x));
-      minY = Math.min(...pts.map((p) => p.y));
-      maxY = Math.max(...pts.map((p) => p.y));
+      minX = Math.min(...pts.map((pt) => pt.x));
+      maxX = Math.max(...pts.map((pt) => pt.x));
+      minY = Math.min(...pts.map((pt) => pt.y));
+      maxY = Math.max(...pts.map((pt) => pt.y));
     }
 
-    const spanX = Math.max(1000, maxX - minX + 800);
-    const spanY = Math.max(1000, maxY - minY + 800);
+    const spanX = Math.max(1200, maxX - minX + 900);
+    const spanY = Math.max(1200, maxY - minY + 900);
     this.scale = Math.min(width / spanX, height / spanY);
     this.offsetX = width / 2 - ((minX + maxX) / 2) * this.scale;
     this.offsetY = height / 2 + ((minY + maxY) / 2) * this.scale;
@@ -136,13 +237,15 @@ export class MapCanvas implements AfterViewInit {
     if (this.drawMode() === 'rect') {
       this.rectStart = this.screenToWorld(pt.x, pt.y);
       this.rectEnd = this.rectStart;
-      this.canvasRef().nativeElement.setPointerCapture(event.pointerId);
+      this.tryCapture(event.pointerId);
       return;
     }
     this.dragging = true;
+    this.startPx = pt.x;
+    this.startPy = pt.y;
     this.lastPx = pt.x;
     this.lastPy = pt.y;
-    this.canvasRef().nativeElement.setPointerCapture(event.pointerId);
+    this.tryCapture(event.pointerId);
   }
 
   protected onPointerMove(event: PointerEvent): void {
@@ -181,9 +284,9 @@ export class MapCanvas implements AfterViewInit {
       return;
     }
 
-    const moved = Math.hypot(pt.x - this.lastPx, pt.y - this.lastPy);
+    const moved = Math.hypot(pt.x - this.startPx, pt.y - this.startPy);
     this.dragging = false;
-    if (moved < 5) {
+    if (moved < 8) {
       const world = this.screenToWorld(pt.x, pt.y);
       for (const area of this.workAreas()) {
         if (this.pointInPoly(world, area.polygon)) {
@@ -204,7 +307,7 @@ export class MapCanvas implements AfterViewInit {
   private render(): void {
     const canvas = this.canvasRef().nativeElement;
     const width = canvas.clientWidth || 360;
-    const height = this.height();
+    const height = this.fillHeight() ? canvas.clientHeight || 360 : this.height();
     const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
@@ -212,14 +315,18 @@ export class MapCanvas implements AfterViewInit {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#0f172a';
+
+    const isDark = typeof document !== 'undefined' && document.documentElement.classList.contains('app-dark');
+    const pal = isDark ? DARK_PALETTE : LIGHT_PALETTE;
+
+    ctx.fillStyle = pal.bg;
     ctx.fillRect(0, 0, width, height);
 
-    // Subtle 1 m grid
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+    // Subtle 1 m architectural blueprint grid
+    ctx.strokeStyle = pal.grid;
     ctx.lineWidth = 1;
     const stepPx = 1000 * this.scale;
-    if (stepPx >= 12) {
+    if (stepPx >= 14) {
       for (let x = ((this.offsetX % stepPx) + stepPx) % stepPx; x < width; x += stepPx) {
         ctx.beginPath();
         ctx.moveTo(x, 0);
@@ -234,64 +341,100 @@ export class MapCanvas implements AfterViewInit {
       }
     }
 
-    // Work areas (green)
-    for (const area of this.workAreas()) {
-      if (area.polygon.length < 3) continue;
-      this.tracePoly(ctx, area.polygon);
-      ctx.fillStyle = area.selected ? 'rgba(34, 197, 94, 0.36)' : 'rgba(34, 197, 94, 0.2)';
-      ctx.fill();
-      ctx.strokeStyle = area.selected ? '#4ade80' : '#22c55e';
-      ctx.lineWidth = area.selected ? 2.5 : 1.5;
-      ctx.stroke();
-
-      const cx = area.polygon.reduce((s, p) => s + p.x, 0) / area.polygon.length;
-      const cy = area.polygon.reduce((s, p) => s + p.y, 0) / area.polygon.length;
-      const labelPos = this.worldToScreen(cx, cy);
-      ctx.fillStyle = '#e2e8f0';
-      ctx.font = '600 12px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(area.name, labelPos.x, labelPos.y);
-    }
-
-    // Channels (dashed amber)
+    // Transit channels (solid slate road + white center dashes)
     for (const ch of this.channels()) {
       if (ch.polyline.length < 2) continue;
+      const roadW = Math.max(8, ch.widthMm * this.scale * 0.65);
       ctx.save();
-      ctx.setLineDash([6, 5]);
-      ctx.strokeStyle = '#f59e0b';
-      ctx.lineWidth = Math.max(2, ch.widthMm * this.scale * 0.4);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = pal.channelBase;
+      ctx.lineWidth = roadW;
+      this.traceLine(ctx, ch.polyline);
+      ctx.stroke();
+
+      ctx.setLineDash([6, 6]);
+      ctx.strokeStyle = pal.channelDash;
+      ctx.lineWidth = 1.5;
       this.traceLine(ctx, ch.polyline);
       ctx.stroke();
       ctx.restore();
     }
 
-    // No-go zones (red)
+    // Work areas
+    for (const area of this.workAreas()) {
+      if (area.polygon.length < 3) continue;
+      ctx.save();
+      ctx.lineJoin = 'round';
+      this.tracePoly(ctx, area.polygon);
+      ctx.fillStyle = area.selected ? pal.areaSelectedFill : pal.areaFill;
+      ctx.fill();
+      ctx.strokeStyle = area.selected ? pal.areaSelectedStroke : pal.areaStroke;
+      ctx.lineWidth = area.selected ? 2.5 : 1.75;
+      ctx.stroke();
+      ctx.restore();
+
+      const cx = area.polygon.reduce((s, p) => s + p.x, 0) / area.polygon.length;
+      const cy = area.polygon.reduce((s, p) => s + p.y, 0) / area.polygon.length;
+      const labelPos = this.worldToScreen(cx, cy);
+
+      if (area.orderBadge !== undefined) {
+        ctx.fillStyle = pal.robotAccent;
+        ctx.beginPath();
+        ctx.arc(labelPos.x, labelPos.y - 14, 11, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '700 11px Inter, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(area.orderBadge), labelPos.x, labelPos.y - 13.5);
+        ctx.textBaseline = 'alphabetic';
+      }
+
+      ctx.fillStyle = area.selected ? pal.areaLabelSelected : pal.areaLabel;
+      ctx.font = '600 12px Inter, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(area.name, labelPos.x, area.orderBadge !== undefined ? labelPos.y + 10 : labelPos.y + 4);
+    }
+
+    // No-go zones
     for (const z of this.noGoZones()) {
       if (z.polygon.length < 3) continue;
+      ctx.save();
+      ctx.lineJoin = 'round';
       this.tracePoly(ctx, z.polygon);
-      ctx.fillStyle = 'rgba(239, 68, 68, 0.32)';
+      ctx.fillStyle = pal.noGoFill;
       ctx.fill();
-      ctx.strokeStyle = '#f87171';
+      ctx.strokeStyle = pal.noGoStroke;
       ctx.lineWidth = 2;
       ctx.stroke();
+      ctx.restore();
     }
 
-    // Cleaning trail
+    // Driving / cleaning trail
     const trail = this.trail();
     if (trail.length >= 2) {
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 2;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = pal.trail;
+      ctx.lineWidth = 3;
       this.traceLine(ctx, trail);
       ctx.stroke();
+      ctx.restore();
     }
 
-    // Live recording path
+    // Live mapping recording path
     const live = this.livePath();
     if (live.length >= 2) {
-      ctx.strokeStyle = '#a855f7';
-      ctx.lineWidth = 3;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = pal.livePath;
+      ctx.lineWidth = 3.5;
       this.traceLine(ctx, live);
       ctx.stroke();
+      ctx.restore();
     }
 
     // Active rectangle preview
@@ -302,38 +445,71 @@ export class MapCanvas implements AfterViewInit {
         { x: this.rectEnd.x, y: this.rectEnd.y },
         { x: this.rectStart.x, y: this.rectEnd.y },
       ]);
-      ctx.fillStyle = 'rgba(239, 68, 68, 0.25)';
+      ctx.fillStyle = pal.noGoFill;
       ctx.fill();
-      ctx.strokeStyle = '#fca5a5';
+      ctx.strokeStyle = pal.noGoStroke;
       ctx.lineWidth = 2;
       ctx.stroke();
     }
 
-    // Dock at (0,0)
+    // Dock badge at (0,0) with lightning bolt
     const dock = this.worldToScreen(0, 0);
-    ctx.fillStyle = '#fbbf24';
+    ctx.fillStyle = pal.dockBg;
     ctx.beginPath();
-    ctx.arc(dock.x, dock.y, 6, 0, Math.PI * 2);
+    ctx.arc(dock.x, dock.y, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = pal.dockFg;
+    ctx.beginPath();
+    ctx.moveTo(dock.x + 1, dock.y - 5.5);
+    ctx.lineTo(dock.x - 3.5, dock.y + 0.5);
+    ctx.lineTo(dock.x, dock.y + 0.5);
+    ctx.lineTo(dock.x - 1, dock.y + 5.5);
+    ctx.lineTo(dock.x + 3.5, dock.y - 0.5);
+    ctx.lineTo(dock.x, dock.y - 0.5);
+    ctx.closePath();
     ctx.fill();
 
-    // Robot pose
+    // Top-down robot glyph with orange front bumper accent
     const p = this.pose();
     if (p) {
       const rp = this.worldToScreen(p.x, p.y);
+      const r = Math.max(10, Math.min(18, 175 * this.scale));
       ctx.save();
       ctx.translate(rp.x, rp.y);
       ctx.rotate(-p.theta);
-      ctx.fillStyle = '#38bdf8';
+
+      ctx.fillStyle = pal.robotRing;
       ctx.beginPath();
-      ctx.arc(0, 0, Math.max(7, 175 * this.scale), 0, Math.PI * 2);
+      ctx.arc(0, 0, r + 2, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 2;
+
+      ctx.fillStyle = pal.robotBody;
       ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(Math.max(10, 190 * this.scale), 0);
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Front bumper arc
+      ctx.strokeStyle = pal.robotAccent;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, r - 1.5, -0.75, 0.75);
       ctx.stroke();
+
+      // Heading dot
+      ctx.fillStyle = pal.robotAccent;
+      ctx.beginPath();
+      ctx.arc(r * 0.42, 0, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+
       ctx.restore();
+    }
+  }
+
+  private tryCapture(pointerId: number): void {
+    try {
+      this.canvasRef().nativeElement.setPointerCapture(pointerId);
+    } catch {
+      // Ignore unsupported synthetic pointer capture.
     }
   }
 

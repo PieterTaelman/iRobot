@@ -10,4 +10,4 @@ Navimow-style indoor mapping built on a dock-relative coordinate frame (`(0, 0)`
   - No-go zones must overlap or touch at least one work area.
   - Channels require ≥ 2 points, width 200–1000 mm (default 400 mm), and both ends within 500 mm of a work area.
 - **Endpoints**: `/api/v1/maps` with child routes `/work-areas`, `/no-go-zones`, and `/channels`.
-- **Frontend**: `Client-Web/src/app/features/maps` (editor + finger-drawn no-go rectangles) and `features/mapping` (wizard with joystick + hold-to-erase + Done).
+- **Frontend**: `Client-Web/src/app/features/maps` (light blueprint editor + finger-drawn no-go rectangles) and `features/mapping` (full-screen wizard with dual single-axis proportional joysticks + hold-to-erase + Done, reusing the persisted Direct pairing token from `/settings`).

@@ -1,12 +1,7 @@
 <section class="irb-page">
   <div class="flex items-center justify-between gap-3">
     <h1 class="irb-page-title">Robots</h1>
-    <a
-      routerLink="/robots/new"
-      class="irb-touch inline-flex items-center justify-center rounded-xl bg-irb-accent px-4 text-sm font-semibold text-white no-underline"
-    >
-      + Add robot
-    </a>
+    <a routerLink="/robots/new" class="irb-btn-primary min-h-12 px-4 text-sm">+ Add robot</a>
   </div>
 
   <div class="irb-card">
@@ -27,12 +22,7 @@
   } @else if (store.robots().length === 0) {
     <div class="irb-card flex flex-col items-center gap-3 py-8 text-center">
       <p class="m-0 text-irb-muted">No robots registered yet.</p>
-      <a
-        routerLink="/robots/new"
-        class="irb-touch inline-flex items-center justify-center rounded-xl bg-irb-accent px-5 text-sm font-semibold text-white no-underline"
-      >
-        Register Roomba
-      </a>
+      <a routerLink="/robots/new" class="irb-btn-primary px-6 text-sm">Register Roomba</a>
     </div>
   } @else {
     <div class="flex flex-col gap-3">
@@ -41,10 +31,26 @@
           [routerLink]="['/robots', robot.id]"
           class="irb-card irb-touch flex items-center justify-between gap-3 text-irb-text no-underline"
         >
-          <div class="min-w-0">
-            <div class="truncate font-semibold">{{ robot.name }}</div>
-            <div class="truncate text-xs text-irb-muted">
-              {{ robot.directHost ?? 'No LAN host set' }} · max {{ robot.maxDriveSpeedMmPerSec }} mm/s
+          <div class="flex min-w-0 items-center gap-3">
+            <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-irb-subtle">
+              <svg aria-hidden="true" viewBox="0 0 48 48" class="h-9 w-9">
+                <circle cx="24" cy="24" r="18" fill="#2b313a" />
+                <path
+                  d="M36 13.5A16 16 0 0 1 36 34.5"
+                  fill="none"
+                  stroke="#f16622"
+                  stroke-width="3.5"
+                  stroke-linecap="round"
+                />
+                <circle cx="24" cy="24" r="6" fill="#46515f" />
+                <circle cx="31" cy="24" r="2.5" fill="#f16622" />
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <div class="truncate font-bold">{{ robot.name }}</div>
+              <div class="truncate text-xs text-irb-muted">
+                {{ robot.directHost ?? 'No LAN host set' }} · max {{ robot.maxDriveSpeedMmPerSec }} mm/s
+              </div>
             </div>
           </div>
           <div class="flex flex-col items-end gap-1">

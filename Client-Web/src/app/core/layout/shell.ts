@@ -1,11 +1,18 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { HubConnectionState } from '@microsoft/signalr';
+import { Dispatcher } from '@ngrx/signals/events';
 import { ToastModule } from '@openng/optimus-ui/toast';
+import { filter } from 'rxjs';
+import { robotsPageEvents } from '../../features/robots/data-access/robots.events';
 import { RobotHub } from '../realtime/robot-hub';
+import { ActiveRobotSession } from '../robot-link/active-robot-session';
 import { RobotLink } from '../robot-link/robot-link';
+import { RobotSwitcherSheet } from './robot-switcher-sheet';
 
 interface NavTab {
+  id: 'home' | 'remote' | 'maps' | 'history' | 'settings';
   label: string;
   route: string;
 }
@@ -13,21 +20,30 @@ interface NavTab {
 @Component({
   selector: 'irb-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, ToastModule],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, ToastModule, RobotSwitcherSheet],
   templateUrl: './shell.html',
 })
-export class Shell {
+export class Shell implements OnInit {
   private readonly hub = inject(RobotHub);
   private readonly link = inject(RobotLink);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly dispatcher = inject(Dispatcher);
+  private readonly destroyRef = inject(DestroyRef);
+  protected readonly session = inject(ActiveRobotSession);
+
+  protected readonly switcherOpen = signal(false);
+  protected readonly isFullscreen = signal(false);
 
   protected readonly tabs: readonly NavTab[] = [
-    { label: 'Remote', route: '/remote' },
-    { label: 'Map', route: '/map' },
-    { label: 'Clean', route: '/clean' },
-    { label: 'History', route: '/history' },
-    { label: 'Robots', route: '/robots' },
+    { id: 'home', label: 'Home', route: '/clean' },
+    { id: 'remote', label: 'Remote', route: '/remote' },
+    { id: 'maps', label: 'Maps', route: '/map' },
+    { id: 'history', label: 'History', route: '/history' },
+    { id: 'settings', label: 'Settings', route: '/settings' },
   ];
 
+  protected readonly activeRobotName = computed(() => this.session.activeRobot()?.name ?? 'IRobot');
   protected readonly batteryPercent = computed(() => this.link.latestTelemetry()?.batteryPercent ?? null);
 
   protected readonly isOnline = computed(
@@ -47,9 +63,28 @@ export class Shell {
       case HubConnectionState.Connected:
         return 'Live';
       case HubConnectionState.Reconnecting:
-        return 'Reconnecting';
+        return 'Syncing';
       default:
         return 'Offline';
     }
   });
+
+  ngOnInit(): void {
+    this.dispatcher.dispatch(robotsPageEvents.loadRequested({ page: 1, pageSize: 25 }));
+    this.updateFullscreen();
+    this.router.events
+      .pipe(
+        filter((ev): ev is NavigationEnd => ev instanceof NavigationEnd),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe(() => this.updateFullscreen());
+  }
+
+  private updateFullscreen(): void {
+    let current = this.route;
+    while (current.firstChild) {
+      current = current.firstChild;
+    }
+    this.isFullscreen.set(current.snapshot.data['fullscreen'] === true);
+  }
 }

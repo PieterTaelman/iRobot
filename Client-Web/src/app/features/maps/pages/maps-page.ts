@@ -2,11 +2,10 @@ import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } 
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Dispatcher } from '@ngrx/signals/events';
-import { GeoPoint } from '../../../core/robot-link/robot-link.models';
+import { ActiveRobotSession } from '../../../core/robot-link/active-robot-session';
 import { RobotLink } from '../../../core/robot-link/robot-link';
+import { GeoPoint } from '../../../core/robot-link/robot-link.models';
 import { MapCanvas } from '../../../shared/map-canvas/map-canvas';
-import { RobotsStore } from '../../robots/data-access/robots-store';
-import { robotsPageEvents } from '../../robots/data-access/robots.events';
 import { MapsStore } from '../data-access/maps-store';
 import { mapsPageEvents } from '../data-access/maps.events';
 
@@ -15,31 +14,22 @@ import { mapsPageEvents } from '../data-access/maps.events';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, RouterLink, MapCanvas],
   template: `
-    <div class="mx-auto flex max-w-2xl flex-col gap-4 p-4">
+    <section class="irb-page">
       <div class="flex items-center justify-between gap-2">
-        <h1 class="font-display text-xl font-bold text-irb-text">Maps</h1>
-        <a
-          routerLink="/map/wizard"
-          class="irb-touch inline-flex items-center rounded-lg bg-irb-accent px-4 text-sm font-semibold text-white no-underline"
-        >
-          Mapping Wizard
-        </a>
+        <h1 class="irb-page-title">Maps</h1>
+        <a routerLink="/map/wizard" class="irb-btn-primary min-h-12 px-4 text-sm">Mapping Wizard</a>
       </div>
 
-      <div class="flex gap-2">
+      <div class="irb-card flex gap-2">
+        <label for="new-map-name" class="sr-only">New map name</label>
         <input
+          id="new-map-name"
           type="text"
           [(ngModel)]="newMapName"
           placeholder="New map name"
-          class="min-h-12 flex-1 rounded-lg border border-irb-border bg-irb-panel px-3 text-sm text-irb-text"
+          class="min-h-12 flex-1 rounded-xl border border-irb-border bg-irb-subtle/50 px-3 text-sm text-irb-text"
         />
-        <button
-          type="button"
-          class="irb-touch rounded-lg border border-irb-border bg-irb-panel px-4 text-sm font-semibold text-irb-text"
-          (click)="createMap()"
-        >
-          Create
-        </button>
+        <button type="button" class="irb-btn-charcoal min-h-12 px-5 text-sm" (click)="createMap()">Create</button>
       </div>
 
       @if (mapsStore.maps().length > 0) {
@@ -47,10 +37,13 @@ import { mapsPageEvents } from '../data-access/maps.events';
           @for (m of mapsStore.maps(); track m.id) {
             <button
               type="button"
-              class="irb-touch rounded-lg border px-3 text-sm font-medium"
+              class="irb-touch min-h-10 cursor-pointer rounded-full border px-4 text-xs font-semibold transition-colors"
               [class.border-irb-accent]="mapsStore.selected()?.id === m.id"
               [class.bg-irb-accent-soft]="mapsStore.selected()?.id === m.id"
+              [class.text-irb-accent]="mapsStore.selected()?.id === m.id"
               [class.border-irb-border]="mapsStore.selected()?.id !== m.id"
+              [class.bg-irb-panel]="mapsStore.selected()?.id !== m.id"
+              [class.text-irb-text]="mapsStore.selected()?.id !== m.id"
               (click)="selectMap(m.id)"
             >
               {{ m.name }} (v{{ m.version }})
@@ -60,15 +53,19 @@ import { mapsPageEvents } from '../data-access/maps.events';
       }
 
       @if (mapsStore.selected(); as map) {
-        <div class="flex items-center justify-between">
-          <span class="text-sm text-irb-muted">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold text-irb-muted">
             {{ map.workAreas.length }} areas · {{ map.noGoZones.length }} no-go · {{ map.channels.length }} channels
           </span>
           <button
             type="button"
-            class="irb-touch rounded-lg border px-3 text-xs font-semibold"
-            [class.border-red-500]="drawMode() === 'rect'"
-            [class.text-red-400]="drawMode() === 'rect'"
+            class="irb-touch min-h-10 cursor-pointer rounded-full border px-3.5 text-xs font-bold transition-colors"
+            [class.border-irb-accent]="drawMode() === 'rect'"
+            [class.bg-irb-accent-soft]="drawMode() === 'rect'"
+            [class.text-irb-accent]="drawMode() === 'rect'"
+            [class.border-irb-border]="drawMode() !== 'rect'"
+            [class.bg-irb-panel]="drawMode() !== 'rect'"
+            [class.text-irb-text]="drawMode() !== 'rect'"
             (click)="toggleDrawNoGo()"
           >
             {{ drawMode() === 'rect' ? 'Drag to draw no-go…' : '+ Draw No-Go' }}
@@ -85,34 +82,45 @@ import { mapsPageEvents } from '../data-access/maps.events';
           (rectDrawn)="onNoGoDrawn($event)"
         />
 
-        <div class="flex flex-col gap-2">
+        <div class="flex flex-col gap-2.5">
           @for (a of map.workAreas; track a.id) {
-            <div class="flex items-center justify-between rounded-lg border border-irb-border bg-irb-panel px-3 py-2">
+            <div class="irb-card flex items-center justify-between py-3">
               <div>
-                <div class="text-sm font-semibold text-irb-text">{{ a.name }}</div>
+                <div class="text-sm font-bold text-irb-text">{{ a.name }}</div>
                 <div class="text-xs text-irb-muted">{{ a.areaSquareMeters }} m² · {{ a.source }}</div>
               </div>
-              <button type="button" class="irb-touch px-3 text-xs text-red-400" (click)="deleteArea(map.id, a.id)">
+              <button
+                type="button"
+                class="irb-touch cursor-pointer rounded-xl border-0 bg-irb-danger-soft px-3 text-xs font-semibold text-irb-danger"
+                (click)="deleteArea(map.id, a.id)"
+              >
                 Delete
               </button>
             </div>
           }
           @for (z of map.noGoZones; track z.id) {
-            <div class="flex items-center justify-between rounded-lg border border-red-900/50 bg-irb-panel px-3 py-2">
-              <div class="text-sm font-semibold text-red-300">No-go: {{ z.name }}</div>
-              <button type="button" class="irb-touch px-3 text-xs text-red-400" (click)="deleteNoGo(map.id, z.id)">
+            <div class="irb-card flex items-center justify-between border border-irb-accent/30 py-3">
+              <div>
+                <div class="text-sm font-bold text-irb-accent">No-go: {{ z.name }}</div>
+                <div class="text-xs text-irb-muted">{{ z.source }}</div>
+              </div>
+              <button
+                type="button"
+                class="irb-touch cursor-pointer rounded-xl border-0 bg-irb-danger-soft px-3 text-xs font-semibold text-irb-danger"
+                (click)="deleteNoGo(map.id, z.id)"
+              >
                 Delete
               </button>
             </div>
           }
         </div>
       }
-    </div>
+    </section>
   `,
 })
 export class MapsPage implements OnInit {
   private readonly dispatcher = inject(Dispatcher);
-  private readonly robotsStore = inject(RobotsStore);
+  private readonly session = inject(ActiveRobotSession);
   protected readonly mapsStore = inject(MapsStore);
   private readonly link = inject(RobotLink);
 
@@ -151,7 +159,6 @@ export class MapsPage implements OnInit {
   });
 
   ngOnInit(): void {
-    this.dispatcher.dispatch(robotsPageEvents.loadRequested({ page: 1, pageSize: 10 }));
     this.dispatcher.dispatch(mapsPageEvents.loadRequested(undefined));
   }
 
@@ -161,7 +168,7 @@ export class MapsPage implements OnInit {
 
   protected createMap(): void {
     const name = this.newMapName.trim();
-    const robot = this.robotsStore.robots()[0];
+    const robot = this.session.activeRobot();
     if (!name || !robot) return;
     this.dispatcher.dispatch(mapsPageEvents.createSubmitted({ robotId: robot.id, name }));
     this.newMapName = '';

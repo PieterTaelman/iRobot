@@ -1,13 +1,14 @@
 import { Routes } from '@angular/router';
 
 export const routes: Routes = [
-  { path: '', pathMatch: 'full', redirectTo: 'remote' },
+  { path: '', pathMatch: 'full', redirectTo: 'clean' },
   {
     path: 'robots',
     loadChildren: () => import('./features/robots/robots.routes').then((m) => m.ROBOTS_ROUTES),
   },
   {
     path: 'remote',
+    data: { fullscreen: true },
     loadComponent: () => import('./features/remote/pages/remote-page').then((m) => m.RemotePage),
   },
   {
@@ -16,6 +17,7 @@ export const routes: Routes = [
   },
   {
     path: 'map/wizard',
+    data: { fullscreen: true },
     loadComponent: () => import('./features/mapping/pages/mapping-wizard-page').then((m) => m.MappingWizardPage),
   },
   {
@@ -26,5 +28,9 @@ export const routes: Routes = [
     path: 'history',
     loadComponent: () => import('./features/runs/pages/history-page').then((m) => m.HistoryPage),
   },
-  { path: '**', redirectTo: 'remote' },
+  {
+    path: 'settings',
+    loadComponent: () => import('./features/settings/pages/settings-page').then((m) => m.SettingsPage),
+  },
+  { path: '**', redirectTo: 'clean' },
 ];

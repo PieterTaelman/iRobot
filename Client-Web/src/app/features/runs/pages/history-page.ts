@@ -11,22 +11,28 @@ import { runsPageEvents } from '../data-access/runs.events';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [DatePipe, DecimalPipe, MapCanvas, SchedulesPanel],
   template: `
-    <div class="mx-auto flex max-w-2xl flex-col gap-4 p-4">
-      <div class="flex rounded-xl border border-irb-border bg-irb-panel p-1">
+    <section class="irb-page">
+      <h1 class="irb-page-title">History</h1>
+
+      <div class="grid grid-cols-2 gap-1 rounded-2xl bg-irb-panel p-1.5 shadow-sm">
         <button
           type="button"
-          class="irb-touch flex-1 rounded-lg text-sm font-semibold"
+          class="irb-touch min-h-11 cursor-pointer rounded-xl border-0 text-sm font-bold transition-colors"
           [class.bg-irb-accent]="tab() === 'runs'"
           [class.text-white]="tab() === 'runs'"
+          [class.bg-transparent]="tab() !== 'runs'"
+          [class.text-irb-muted]="tab() !== 'runs'"
           (click)="tab.set('runs')"
         >
           Run History
         </button>
         <button
           type="button"
-          class="irb-touch flex-1 rounded-lg text-sm font-semibold"
+          class="irb-touch min-h-11 cursor-pointer rounded-xl border-0 text-sm font-bold transition-colors"
           [class.bg-irb-accent]="tab() === 'schedules'"
           [class.text-white]="tab() === 'schedules'"
+          [class.bg-transparent]="tab() !== 'schedules'"
+          [class.text-irb-muted]="tab() !== 'schedules'"
           (click)="tab.set('schedules')"
         >
           Schedules
@@ -35,42 +41,42 @@ import { runsPageEvents } from '../data-access/runs.events';
 
       @if (tab() === 'runs') {
         @if (runsStore.selected(); as detail) {
-          <div class="flex flex-col gap-2 rounded-xl border border-irb-border bg-irb-panel p-3">
+          <div class="irb-card flex flex-col gap-3">
             <div class="flex items-center justify-between text-sm">
               <strong class="text-irb-text">{{ detail.status }} · {{ detail.startedAt | date: 'short' }}</strong>
-              <span class="text-irb-muted">{{ detail.coveragePercent | number: '1.0-1' }}%</span>
+              <span class="irb-chip is-accent tabular-nums">{{ detail.coveragePercent | number: '1.0-1' }}%</span>
             </div>
             <irb-map-canvas [height]="220" [trail]="detail.trail" />
           </div>
         }
 
-        <div class="flex flex-col gap-2">
+        <div class="flex flex-col gap-2.5">
           @for (run of runsStore.runs(); track run.id) {
             <button
               type="button"
-              class="irb-touch flex w-full items-center justify-between rounded-xl border border-irb-border bg-irb-panel px-4 py-3 text-left"
+              class="irb-card irb-touch flex w-full cursor-pointer items-center justify-between border-0 text-left"
               (click)="selectRun(run.id)"
             >
               <div>
-                <div class="text-sm font-semibold text-irb-text">
+                <div class="text-sm font-bold text-irb-text">
                   {{ run.status }} · {{ run.startedAt | date: 'short' }}
                 </div>
-                <div class="text-xs text-irb-muted">
+                <div class="mt-0.5 text-xs text-irb-muted tabular-nums">
                   {{ run.distanceMm / 1000 | number: '1.1-1' }} m · {{ run.bumps }} bumps · v{{ run.mapVersion }}
                 </div>
               </div>
-              <span class="irb-chip" [class.is-ok]="run.status === 'Finished'">
+              <span class="irb-chip tabular-nums" [class.is-ok]="run.status === 'Finished'">
                 {{ run.coveragePercent | number: '1.0-0' }}%
               </span>
             </button>
           } @empty {
-            <p class="text-sm text-irb-muted">No cleaning runs recorded yet.</p>
+            <div class="irb-card py-8 text-center text-sm text-irb-muted">No cleaning runs recorded yet.</div>
           }
         </div>
       } @else {
         <irb-schedules-panel />
       }
-    </div>
+    </section>
   `,
 })
 export class HistoryPage implements OnInit {

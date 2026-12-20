@@ -1,10 +1,9 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Dispatcher } from '@ngrx/signals/events';
+import { ActiveRobotSession } from '../../../core/robot-link/active-robot-session';
 import { MapsStore } from '../../maps/data-access/maps-store';
 import { mapsPageEvents } from '../../maps/data-access/maps.events';
-import { RobotsStore } from '../../robots/data-access/robots-store';
-import { robotsPageEvents } from '../../robots/data-access/robots.events';
 import { Schedule } from '../data-access/schedule.models';
 import { SchedulesStore } from '../data-access/schedules-store';
 import { schedulesPageEvents } from '../data-access/schedules.events';
@@ -25,66 +24,117 @@ const DAY_CHIPS = [
   imports: [FormsModule],
   template: `
     <div class="flex flex-col gap-4">
-      <div class="flex flex-col gap-3 rounded-xl border border-irb-border bg-irb-panel p-4">
-        <h2 class="text-sm font-semibold text-irb-text">New schedule (Belgian time)</h2>
-        <input
-          type="text"
-          [(ngModel)]="name"
-          placeholder="Schedule name (e.g. Weekday morning)"
-          class="min-h-12 rounded-lg border border-irb-border bg-transparent px-3 text-sm text-irb-text"
-        />
-        <div class="flex items-center gap-3">
-          <input
-            type="time"
-            [(ngModel)]="timeOfDay"
-            class="min-h-12 rounded-lg border border-irb-border bg-transparent px-3 text-sm text-irb-text"
-          />
-          <label class="flex items-center gap-2 text-sm text-irb-text">
-            <input type="checkbox" [(ngModel)]="cleaningMotors" />
-            Brushes + vacuum
-          </label>
+      <div class="irb-card flex flex-col gap-4">
+        <div class="flex items-center justify-between">
+          <h2 class="m-0 text-sm font-bold text-irb-text">New schedule</h2>
+          <span class="irb-chip">Belgian time</span>
         </div>
-        <div class="flex gap-1">
+
+        <div class="flex flex-col gap-1">
+          <label for="schedule-name" class="sr-only">Schedule name</label>
+          <input
+            id="schedule-name"
+            type="text"
+            [(ngModel)]="name"
+            placeholder="Schedule name (e.g. Weekday morning)"
+            class="min-h-12 rounded-xl border border-irb-border bg-irb-subtle/50 px-3 text-sm text-irb-text"
+          />
+        </div>
+
+        <div class="flex items-center justify-between gap-3">
+          <div class="flex items-center gap-2">
+            <label for="schedule-time" class="sr-only">Start time</label>
+            <input
+              id="schedule-time"
+              type="time"
+              [(ngModel)]="timeOfDay"
+              class="min-h-12 rounded-xl border border-irb-border bg-irb-subtle/50 px-3 text-sm font-semibold text-irb-text tabular-nums"
+            />
+          </div>
+          <button
+            type="button"
+            class="irb-touch min-h-10 cursor-pointer rounded-full border-0 px-4 text-xs font-semibold transition-colors"
+            [class.bg-irb-accent-soft]="cleaningMotors"
+            [class.text-irb-accent]="cleaningMotors"
+            [class.bg-irb-subtle]="!cleaningMotors"
+            [class.text-irb-muted]="!cleaningMotors"
+            (click)="cleaningMotors = !cleaningMotors"
+          >
+            {{ cleaningMotors ? 'Brushes + Vacuum' : 'Dry drive' }}
+          </button>
+        </div>
+
+        <!-- Navimow-style circular day badges -->
+        <div class="flex items-center justify-between gap-1.5">
           @for (d of days; track d.bit) {
             <button
               type="button"
-              class="irb-touch flex-1 rounded-lg border text-xs font-bold"
-              [class.border-irb-accent]="isDaySelected(d.bit)"
-              [class.bg-irb-accent-soft]="isDaySelected(d.bit)"
-              [class.border-irb-border]="!isDaySelected(d.bit)"
+              class="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border-0 text-xs font-bold transition-colors"
+              [class.bg-irb-accent]="isDaySelected(d.bit)"
+              [class.text-white]="isDaySelected(d.bit)"
+              [class.bg-irb-subtle]="!isDaySelected(d.bit)"
+              [class.text-irb-muted]="!isDaySelected(d.bit)"
               (click)="toggleDay(d.bit)"
             >
               {{ d.label }}
             </button>
           }
         </div>
-        <button
-          type="button"
-          class="irb-touch rounded-lg bg-irb-accent text-sm font-bold text-white"
-          (click)="addSchedule()"
-        >
-          Add schedule
-        </button>
+
+        <button type="button" class="irb-btn-primary w-full" (click)="addSchedule()">Add schedule</button>
       </div>
 
       @for (s of store.schedules(); track s.id) {
-        <div class="flex items-center justify-between rounded-xl border border-irb-border bg-irb-panel px-4 py-3">
-          <div>
-            <div class="text-sm font-semibold text-irb-text">{{ s.name }} · {{ s.timeOfDay }}</div>
-            <div class="text-xs text-irb-muted">
-              {{ formatDays(s.daysMask) }} · {{ s.cleaningMotors ? 'Vacuum ON' : 'Dry' }}
+        <div class="irb-card flex flex-col gap-3">
+          <div class="flex items-center justify-between gap-3">
+            <div class="min-w-0">
+              <div class="truncate text-sm font-bold text-irb-text">
+                {{ s.name }} · <span class="tabular-nums">{{ s.timeOfDay }}</span>
+              </div>
+              <div class="mt-0.5 text-xs text-irb-muted">
+                {{ formatDays(s.daysMask) }} · {{ s.cleaningMotors ? 'Vacuum ON' : 'Dry' }}
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <button
+                type="button"
+                role="switch"
+                [attr.aria-label]="'Toggle schedule ' + s.name"
+                [attr.aria-checked]="s.enabled"
+                class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border-0 transition-colors"
+                [class.bg-irb-accent]="s.enabled"
+                [class.bg-slate-300]="!s.enabled"
+                (click)="toggleEnabled(s)"
+              >
+                <span
+                  class="inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform"
+                  [class.translate-x-6]="s.enabled"
+                  [class.translate-x-1]="!s.enabled"
+                ></span>
+              </button>
+              <button
+                type="button"
+                class="irb-touch min-h-9 cursor-pointer rounded-xl border-0 bg-irb-danger-soft px-3 text-xs font-semibold text-irb-danger"
+                (click)="remove(s.id)"
+              >
+                Delete
+              </button>
             </div>
           </div>
-          <div class="flex items-center gap-2">
-            <button
-              type="button"
-              class="irb-touch rounded-lg border border-irb-border px-3 text-xs"
-              (click)="toggleEnabled(s)"
-            >
-              {{ s.enabled ? 'On' : 'Off' }}
-            </button>
-            <button type="button" class="irb-touch px-2 text-xs text-red-400" (click)="remove(s.id)">Delete</button>
+
+          <!-- Compact 24h timeline bar matching design 3.jpg -->
+          <div class="relative h-2.5 w-full overflow-hidden rounded-full bg-irb-subtle">
+            <div
+              class="absolute top-0 bottom-0 w-10 rounded-full"
+              [class.bg-irb-accent]="s.enabled"
+              [class.bg-slate-400]="!s.enabled"
+              [style.left.%]="timeOffsetPercent(s.timeOfDay)"
+            ></div>
           </div>
+        </div>
+      } @empty {
+        <div class="irb-card py-6 text-center text-sm text-irb-muted">
+          No schedules yet. Add your first cleaning time.
         </div>
       }
     </div>
@@ -92,7 +142,7 @@ const DAY_CHIPS = [
 })
 export class SchedulesPanel implements OnInit {
   private readonly dispatcher = inject(Dispatcher);
-  private readonly robotsStore = inject(RobotsStore);
+  private readonly session = inject(ActiveRobotSession);
   private readonly mapsStore = inject(MapsStore);
   protected readonly store = inject(SchedulesStore);
 
@@ -103,7 +153,6 @@ export class SchedulesPanel implements OnInit {
   protected cleaningMotors = true;
 
   ngOnInit(): void {
-    this.dispatcher.dispatch(robotsPageEvents.loadRequested({ page: 1, pageSize: 10 }));
     this.dispatcher.dispatch(mapsPageEvents.loadRequested(undefined));
     this.dispatcher.dispatch(schedulesPageEvents.loadRequested(undefined));
   }
@@ -117,7 +166,7 @@ export class SchedulesPanel implements OnInit {
   }
 
   protected addSchedule(): void {
-    const robot = this.robotsStore.robots()[0];
+    const robot = this.session.activeRobot();
     const map = this.mapsStore.selected();
     const areaIds = map?.workAreas.map((a) => a.id) ?? [];
     if (!robot || !this.name.trim() || this.daysMask() === 0 || areaIds.length === 0) return;
@@ -160,5 +209,11 @@ export class SchedulesPanel implements OnInit {
   protected formatDays(mask: number): string {
     const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     return names.filter((_, idx) => (mask & (1 << idx)) !== 0).join(', ');
+  }
+
+  protected timeOffsetPercent(timeOfDay: string): number {
+    const [hh, mm] = timeOfDay.split(':').map((n) => Number(n) || 0);
+    const totalMinutes = Math.max(0, Math.min(24 * 60 - 60, hh * 60 + mm));
+    return (totalMinutes / (24 * 60)) * 100;
   }
 }
