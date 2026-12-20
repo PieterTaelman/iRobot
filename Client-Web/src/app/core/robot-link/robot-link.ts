@@ -2,7 +2,13 @@ import { DestroyRef, Injectable, inject, signal } from '@angular/core';
 import { HubConnectionState } from '@microsoft/signalr';
 import { Observable, Subject, Subscription } from 'rxjs';
 import { RobotHub } from '../realtime/robot-hub';
-import { LinkMode, RecordingClosedEvent, RecordingPointsEvent, RobotTelemetry } from './robot-link.models';
+import {
+  LinkMode,
+  RecordingClosedEvent,
+  RecordingPointsEvent,
+  RobotTelemetry,
+  normalizeGeoPoints,
+} from './robot-link.models';
 
 /**
  * Picks the fastest link to the robot automatically:
@@ -48,14 +54,20 @@ export class RobotLink {
     );
     this.subs.add(
       this.hub.recordingPoints.subscribe((ev) => {
-        if (this.mode() !== 'direct') {
+        if (this.mode() === 'direct') {
+          return;
+        }
+        if (!this.activeRobotId || ev.robotId === this.activeRobotId) {
           this.recordedPoints$.next(ev);
         }
       }),
     );
     this.subs.add(
       this.hub.recordingClosed.subscribe((ev) => {
-        if (this.mode() !== 'direct') {
+        if (this.mode() === 'direct') {
+          return;
+        }
+        if (!this.activeRobotId || ev.robotId === this.activeRobotId) {
           this.recordingClosed$.next(ev);
         }
       }),
@@ -159,7 +171,7 @@ export class RobotLink {
     }
   }
 
-  sendMapping(command: string, kind: string | null = null, on: boolean | null = null): void {
+  async sendMapping(command: string, kind: string | null = null, on: boolean | null = null): Promise<void> {
     if (this.mode() === 'direct' && this.directSocket?.readyState === WebSocket.OPEN) {
       if (command === 'rec.start') {
         this.directSocket.send(JSON.stringify({ t: command, kind: kind ?? 'boundary' }));
@@ -171,7 +183,7 @@ export class RobotLink {
       return;
     }
     if (this.activeRobotId) {
-      void this.hub.sendMappingCommand(this.activeRobotId, command, kind, on);
+      await this.hub.sendMappingCommand(this.activeRobotId, command, kind, on);
     }
   }
 
@@ -215,20 +227,18 @@ export class RobotLink {
           break;
         }
         case 'rec.pts': {
-          const pts = ((msg['pts'] as [number, number][]) ?? []).map(([x, y]) => ({ x, y }));
           this.recordedPoints$.next({
             robotId: this.activeRobotId,
             from: Number(msg['from'] ?? 0),
-            pts,
+            pts: normalizeGeoPoints(msg['pts']),
           });
           break;
         }
         case 'rec.closed': {
-          const poly = ((msg['poly'] as [number, number][]) ?? []).map(([x, y]) => ({ x, y }));
           this.recordingClosed$.next({
             robotId: this.activeRobotId,
             kind: String(msg['kind'] ?? 'boundary'),
-            poly,
+            poly: normalizeGeoPoints(msg['poly']),
           });
           break;
         }

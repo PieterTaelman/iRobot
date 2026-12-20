@@ -1,22 +1,51 @@
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using Irb.RobotSimulator;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 // Lightweight robot simulator speaking the exact IRobot JSON WebSocket protocol (/ws/robot).
-// Configure via environment variables:
-//   SIM_SERVER_WS_URL  e.g. ws://127.0.0.1:5180/ws/robot
-//   SIM_ROBOT_ID       GUID of a registered robot
-//   SIM_API_KEY        plaintext API key issued when registering/rotating the robot
+// Configured via the "RobotSimulator" section (appsettings.json, appsettings.{Environment}.json,
+// user-secrets, RobotSimulator__* environment variables, or --RobotSimulator:* CLI args):
+//   RobotSimulator:ServerWsUrl  e.g. wss://localhost:7101/ws/robot
+//   RobotSimulator:RobotId      GUID of a registered robot
+//   RobotSimulator:ApiKey       plaintext API key issued when registering/rotating the robot
 
-var serverUrl = Environment.GetEnvironmentVariable("SIM_SERVER_WS_URL") ?? "ws://127.0.0.1:5180/ws/robot";
-var robotIdText = Environment.GetEnvironmentVariable("SIM_ROBOT_ID");
-var apiKey = Environment.GetEnvironmentVariable("SIM_API_KEY");
+var builder = Host.CreateApplicationBuilder(args);
+using var host = builder.Build();
 
-if (string.IsNullOrWhiteSpace(apiKey))
+var options = host.Services
+    .GetRequiredService<IConfiguration>()
+    .GetSection(RobotSimulatorOptions.SectionName)
+    .Get<RobotSimulatorOptions>() ?? new RobotSimulatorOptions();
+
+if (string.IsNullOrWhiteSpace(options.ApiKey))
 {
-    Console.Error.WriteLine("[sim] SIM_API_KEY is required. Register a robot in the app and set SIM_API_KEY.");
+    Console.Error.WriteLine("[sim] RobotSimulator:ApiKey is required. Configure it in appsettings.json / appsettings.{Environment}.json, user-secrets, or RobotSimulator__ApiKey.");
     return 1;
 }
+
+if (!Uri.TryCreate(options.ServerWsUrl, UriKind.Absolute, out var serverUri) || serverUri.Scheme is not ("ws" or "wss"))
+{
+    Console.Error.WriteLine($"[sim] RobotSimulator:ServerWsUrl '{options.ServerWsUrl}' must be an absolute ws:// or wss:// URI.");
+    return 1;
+}
+
+Guid? robotId = null;
+if (!string.IsNullOrWhiteSpace(options.RobotId))
+{
+    if (!Guid.TryParse(options.RobotId, out var parsedId))
+    {
+        Console.Error.WriteLine($"[sim] RobotSimulator:RobotId '{options.RobotId}' is not a valid GUID.");
+        return 1;
+    }
+
+    robotId = parsedId;
+}
+
+var apiKey = options.ApiKey;
 
 using var cts = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) =>
@@ -34,14 +63,14 @@ while (!cts.IsCancellationRequested)
     using var ws = new ClientWebSocket();
     try
     {
-        Console.WriteLine($"[sim] Connecting to {serverUrl}...");
-        await ws.ConnectAsync(new Uri(serverUrl), cts.Token);
+        Console.WriteLine($"[sim] Connecting to {serverUri}...");
+        await ws.ConnectAsync(serverUri, cts.Token);
         backoff = TimeSpan.FromSeconds(2);
 
         await SendAsync(ws, new
         {
             t = "hello",
-            robotId = Guid.TryParse(robotIdText, out var parsedId) ? parsedId : (Guid?)null,
+            robotId,
             apiKey,
             fw = "sim-1.0.0",
             mapVersion = state.MapVersion,
@@ -292,6 +321,7 @@ internal sealed class SimState
     private string _recKind = "none";
     private bool _erasing;
     private readonly List<SimPoint> _recPoints = [];
+    private int _recSentCount;
 
     private Guid? _activeRunId;
     private double _runProgress;
@@ -355,6 +385,7 @@ internal sealed class SimState
             _erasing = false;
             _recPoints.Clear();
             _recPoints.Add(new SimPoint(_x, _y));
+            _recSentCount = 0;
         }
     }
 
@@ -375,10 +406,32 @@ internal sealed class SimState
                 return null;
             }
 
-            var result = (_recKind, _recPoints.ToList());
+            var simplified = SimplifyDouglasPeucker(_recPoints, 20.0);
+            if (_recKind is "boundary" or "nogo")
+            {
+                if (simplified.Count > 3
+                    && Hypot(simplified[0].X - simplified[^1].X, simplified[0].Y - simplified[^1].Y) <= 30.0)
+                {
+                    simplified.RemoveAt(simplified.Count - 1);
+                }
+
+                // Trim slight overshoot past the start line that would create a self-crossing tail.
+                while (simplified.Count > 3 && IsSelfIntersecting(simplified))
+                {
+                    if (Hypot(simplified[0].X - simplified[^1].X, simplified[0].Y - simplified[^1].Y) > 450.0)
+                    {
+                        break;
+                    }
+
+                    simplified.RemoveAt(simplified.Count - 1);
+                }
+            }
+
+            var result = (_recKind, simplified);
             _recKind = "none";
             _erasing = false;
             _recPoints.Clear();
+            _recSentCount = 0;
             return result;
         }
     }
@@ -390,6 +443,7 @@ internal sealed class SimState
             _recKind = "none";
             _erasing = false;
             _recPoints.Clear();
+            _recSentCount = 0;
         }
     }
 
@@ -435,7 +489,7 @@ internal sealed class SimState
         lock (_lock)
         {
             var newPts = new List<SimPoint>();
-            var pointsFrom = _recPoints.Count;
+            var pointsFrom = _recSentCount;
             CompletedRun? completed = null;
 
             // Enforce 300 ms manual drive deadman timeout.
@@ -486,6 +540,11 @@ internal sealed class SimState
             else if (_erasing && _recKind != "none" && _recPoints.Count > 1)
             {
                 _recPoints.RemoveAt(_recPoints.Count - 1);
+                if (_recSentCount > _recPoints.Count)
+                {
+                    _recSentCount = _recPoints.Count;
+                }
+
                 var tail = _recPoints[^1];
                 _x = tail.X;
                 _y = tail.Y;
@@ -503,11 +562,20 @@ internal sealed class SimState
                     var last = _recPoints[^1];
                     if (Hypot(_x - last.X, _y - last.Y) >= 30.0)
                     {
-                        var pt = new SimPoint(_x, _y);
-                        _recPoints.Add(pt);
-                        newPts.Add(pt);
+                        _recPoints.Add(new SimPoint(_x, _y));
                     }
                 }
+            }
+
+            if (_recKind != "none" && _recSentCount < _recPoints.Count)
+            {
+                pointsFrom = _recSentCount;
+                for (var i = _recSentCount; i < _recPoints.Count; i++)
+                {
+                    newPts.Add(_recPoints[i]);
+                }
+
+                _recSentCount = _recPoints.Count;
             }
 
             return new SimStepResult(pointsFrom, newPts, completed);
@@ -518,9 +586,17 @@ internal sealed class SimState
     {
         lock (_lock)
         {
-            var closable = _recKind is "boundary" or "nogo"
-                ? _recPoints.Count >= 4 && Hypot(_x - _recPoints[0].X, _y - _recPoints[0].Y) <= 300
-                : _recKind == "channel" && _recPoints.Count >= 2;
+            var closable = false;
+            if (_recKind is "boundary" or "nogo" && _recPoints.Count >= 3)
+            {
+                var areaSqM = PolygonAreaSquareMeters(_recPoints);
+                var minArea = _recKind == "boundary" ? 0.5 : 0.05;
+                closable = areaSqM >= minArea && Hypot(_x - _recPoints[0].X, _y - _recPoints[0].Y) <= 450.0;
+            }
+            else if (_recKind == "channel" && _recPoints.Count >= 2)
+            {
+                closable = PolylineLength(_recPoints) >= 100.0;
+            }
 
             return new
             {
@@ -548,6 +624,170 @@ internal sealed class SimState
                     ? null
                     : new { kind = _recKind, n = _recPoints.Count, closable },
             };
+        }
+    }
+
+    private static double PolylineLength(IReadOnlyList<SimPoint> points)
+    {
+        double total = 0;
+        for (var i = 1; i < points.Count; i++)
+        {
+            total += Hypot(points[i].X - points[i - 1].X, points[i].Y - points[i - 1].Y);
+        }
+
+        return total;
+    }
+
+    private static double Cross(SimPoint o, SimPoint a, SimPoint b) =>
+        ((a.X - o.X) * (b.Y - o.Y)) - ((a.Y - o.Y) * (b.X - o.X));
+
+    private static bool OnSegment(SimPoint a, SimPoint b, SimPoint p)
+    {
+        const double eps = 1e-9;
+        return p.X <= Math.Max(a.X, b.X) + eps
+            && p.X >= Math.Min(a.X, b.X) - eps
+            && p.Y <= Math.Max(a.Y, b.Y) + eps
+            && p.Y >= Math.Min(a.Y, b.Y) - eps;
+    }
+
+    private static bool SegmentsIntersect(SimPoint a, SimPoint b, SimPoint c, SimPoint d)
+    {
+        const double eps = 1e-9;
+        var d1 = Cross(c, d, a);
+        var d2 = Cross(c, d, b);
+        var d3 = Cross(a, b, c);
+        var d4 = Cross(a, b, d);
+
+        if (((d1 > eps && d2 < -eps) || (d1 < -eps && d2 > eps))
+            && ((d3 > eps && d4 < -eps) || (d3 < -eps && d4 > eps)))
+        {
+            return true;
+        }
+
+        if (Math.Abs(d1) <= eps && OnSegment(c, d, a))
+        {
+            return true;
+        }
+
+        if (Math.Abs(d2) <= eps && OnSegment(c, d, b))
+        {
+            return true;
+        }
+
+        if (Math.Abs(d3) <= eps && OnSegment(a, b, c))
+        {
+            return true;
+        }
+
+        return Math.Abs(d4) <= eps && OnSegment(a, b, d);
+    }
+
+    private static bool IsSelfIntersecting(IReadOnlyList<SimPoint> polygon)
+    {
+        var n = polygon.Count;
+        if (n < 4)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < n; i++)
+        {
+            var a1 = polygon[i];
+            var a2 = polygon[(i + 1) % n];
+            for (var j = i + 1; j < n; j++)
+            {
+                if (j == i + 1 || (i == 0 && j == n - 1))
+                {
+                    continue;
+                }
+
+                var b1 = polygon[j];
+                var b2 = polygon[(j + 1) % n];
+                if (SegmentsIntersect(a1, a2, b1, b2))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static double PolygonAreaSquareMeters(IReadOnlyList<SimPoint> points)
+    {
+        if (points.Count < 3)
+        {
+            return 0;
+        }
+
+        double sum = 0;
+        for (var i = 0; i < points.Count; i++)
+        {
+            var a = points[i];
+            var b = points[(i + 1) % points.Count];
+            sum += (a.X * b.Y) - (b.X * a.Y);
+        }
+
+        return Math.Abs(sum) / 2.0 / 1_000_000.0;
+    }
+
+    private static double DistanceToSegment(SimPoint p, SimPoint a, SimPoint b)
+    {
+        var dx = b.X - a.X;
+        var dy = b.Y - a.Y;
+        var len2 = (dx * dx) + (dy * dy);
+        var t = len2 > 0 ? Math.Clamp((((p.X - a.X) * dx) + ((p.Y - a.Y) * dy)) / len2, 0.0, 1.0) : 0.0;
+        return Hypot(p.X - (a.X + (t * dx)), p.Y - (a.Y + (t * dy)));
+    }
+
+    private static List<SimPoint> SimplifyDouglasPeucker(IReadOnlyList<SimPoint> points, double toleranceMm)
+    {
+        if (points.Count < 3)
+        {
+            return points.ToList();
+        }
+
+        var keep = new bool[points.Count];
+        keep[0] = true;
+        keep[^1] = true;
+        SimplifyRange(points, 0, points.Count - 1, toleranceMm, keep);
+
+        var result = new List<SimPoint>();
+        for (var i = 0; i < points.Count; i++)
+        {
+            if (keep[i])
+            {
+                result.Add(points[i]);
+            }
+        }
+
+        return result;
+    }
+
+    private static void SimplifyRange(IReadOnlyList<SimPoint> points, int start, int end, double toleranceMm, bool[] keep)
+    {
+        if (end <= start + 1)
+        {
+            return;
+        }
+
+        double best = -1;
+        var index = start;
+        for (var i = start + 1; i < end; i++)
+        {
+            var d = DistanceToSegment(points[i], points[start], points[end]);
+            if (d > best)
+            {
+                best = d;
+                index = i;
+            }
+        }
+
+        if (best > toleranceMm)
+        {
+            keep[index] = true;
+            SimplifyRange(points, start, index, toleranceMm, keep);
+            SimplifyRange(points, index, end, toleranceMm, keep);
         }
     }
 }

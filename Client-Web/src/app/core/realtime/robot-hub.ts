@@ -11,18 +11,19 @@ import {
   RobotLogEvent,
   RobotTelemetryEvent,
   RunStatusChangedEvent,
+  normalizeGeoPoints,
 } from '../robot-link/robot-link.models';
 
 interface RawPointPayload {
   robotId: string;
   from: number;
-  pts: [number, number][];
+  pts: readonly unknown[] | null | undefined;
 }
 
 interface RawClosedPayload {
   robotId: string;
   kind: string;
-  poly: [number, number][];
+  poly: readonly unknown[] | null | undefined;
 }
 
 /** One shared SignalR connection to /hubs/robot for live pushes and remote-control relay. */
@@ -75,14 +76,14 @@ export class RobotHub {
       this.recordingPoints$.next({
         robotId: raw.robotId,
         from: raw.from,
-        pts: (raw.pts ?? []).map(([x, y]) => ({ x, y })),
+        pts: normalizeGeoPoints(raw.pts),
       }),
     );
     this.connection.on('recordingClosed', (raw: RawClosedPayload) =>
       this.recordingClosed$.next({
         robotId: raw.robotId,
         kind: raw.kind,
-        poly: (raw.poly ?? []).map(([x, y]) => ({ x, y })),
+        poly: normalizeGeoPoints(raw.poly),
       }),
     );
     this.connection.on('robotEvent', (event: RobotLogEvent) => this.robotEvent$.next(event));

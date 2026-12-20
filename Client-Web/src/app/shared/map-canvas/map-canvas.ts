@@ -60,9 +60,9 @@ interface CanvasPalette {
 const LIGHT_PALETTE: CanvasPalette = {
   bg: '#f3f5f8',
   grid: 'rgba(148, 163, 184, 0.22)',
-  areaFill: '#dce3ec',
+  areaFill: 'rgba(186, 204, 226, 0.52)',
   areaStroke: '#9aa8ba',
-  areaSelectedFill: '#c9daf6',
+  areaSelectedFill: 'rgba(147, 197, 253, 0.58)',
   areaSelectedStroke: '#f16622',
   areaLabel: '#3d4a5c',
   areaLabelSelected: '#1c2128',
@@ -140,6 +140,9 @@ export class MapCanvas implements AfterViewInit {
   readonly noGoZones = input<readonly CanvasArea[]>([]);
   readonly channels = input<readonly CanvasChannel[]>([]);
   readonly livePath = input<readonly GeoPoint[]>([]);
+  readonly livePathClosable = input<boolean>(false);
+  readonly livePathCloseRadiusMm = input<number>(0);
+  readonly followPose = input<boolean>(false);
   readonly trail = input<readonly GeoPoint[]>([]);
   readonly pose = input<CanvasPose | null>(null);
   readonly drawMode = input<'none' | 'rect'>('none');
@@ -168,6 +171,9 @@ export class MapCanvas implements AfterViewInit {
       this.noGoZones();
       this.channels();
       this.livePath();
+      this.livePathClosable();
+      this.livePathCloseRadiusMm();
+      this.followPose();
       this.trail();
       this.pose();
       this.height();
@@ -319,6 +325,26 @@ export class MapCanvas implements AfterViewInit {
     const isDark = typeof document !== 'undefined' && document.documentElement.classList.contains('app-dark');
     const pal = isDark ? DARK_PALETTE : LIGHT_PALETTE;
 
+    // Gently keep the robot inside the viewport while driving in mapping mode.
+    const followTarget = this.pose();
+    if (this.followPose() && !this.dragging && followTarget) {
+      const rp = this.worldToScreen(followTarget.x, followTarget.y);
+      const minX = width * 0.18;
+      const maxX = width * 0.82;
+      const minY = height * 0.22;
+      const maxY = height * 0.78;
+      if (rp.x < minX) {
+        this.offsetX += minX - rp.x;
+      } else if (rp.x > maxX) {
+        this.offsetX -= rp.x - maxX;
+      }
+      if (rp.y < minY) {
+        this.offsetY += minY - rp.y;
+      } else if (rp.y > maxY) {
+        this.offsetY -= rp.y - maxY;
+      }
+    }
+
     ctx.fillStyle = pal.bg;
     ctx.fillRect(0, 0, width, height);
 
@@ -341,27 +367,7 @@ export class MapCanvas implements AfterViewInit {
       }
     }
 
-    // Transit channels (solid slate road + white center dashes)
-    for (const ch of this.channels()) {
-      if (ch.polyline.length < 2) continue;
-      const roadW = Math.max(8, ch.widthMm * this.scale * 0.65);
-      ctx.save();
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.strokeStyle = pal.channelBase;
-      ctx.lineWidth = roadW;
-      this.traceLine(ctx, ch.polyline);
-      ctx.stroke();
-
-      ctx.setLineDash([6, 6]);
-      ctx.strokeStyle = pal.channelDash;
-      ctx.lineWidth = 1.5;
-      this.traceLine(ctx, ch.polyline);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Work areas
+    // Work areas (semi-transparent fills so overlapping zones show clearly)
     for (const area of this.workAreas()) {
       if (area.polygon.length < 3) continue;
       ctx.save();
@@ -397,7 +403,27 @@ export class MapCanvas implements AfterViewInit {
       ctx.fillText(area.name, labelPos.x, area.orderBadge !== undefined ? labelPos.y + 10 : labelPos.y + 4);
     }
 
-    // No-go zones
+    // Transit paths / channels (drawn above work areas so overlapping paths remain visible)
+    for (const ch of this.channels()) {
+      if (ch.polyline.length < 2) continue;
+      const roadW = Math.max(8, ch.widthMm * this.scale * 0.65);
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = pal.channelBase;
+      ctx.lineWidth = roadW;
+      this.traceLine(ctx, ch.polyline);
+      ctx.stroke();
+
+      ctx.setLineDash([6, 6]);
+      ctx.strokeStyle = pal.channelDash;
+      ctx.lineWidth = 1.5;
+      this.traceLine(ctx, ch.polyline);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // No-go / forbidden areas
     for (const z of this.noGoZones()) {
       if (z.polygon.length < 3) continue;
       ctx.save();
@@ -409,6 +435,16 @@ export class MapCanvas implements AfterViewInit {
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.restore();
+
+      if (z.name) {
+        const cx = z.polygon.reduce((s, p) => s + p.x, 0) / z.polygon.length;
+        const cy = z.polygon.reduce((s, p) => s + p.y, 0) / z.polygon.length;
+        const labelPos = this.worldToScreen(cx, cy);
+        ctx.fillStyle = pal.noGoStroke;
+        ctx.font = '600 12px Inter, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(z.name, labelPos.x, labelPos.y + 4);
+      }
     }
 
     // Driving / cleaning trail
@@ -426,14 +462,77 @@ export class MapCanvas implements AfterViewInit {
 
     // Live mapping recording path
     const live = this.livePath();
-    if (live.length >= 2) {
+    if (live.length >= 1) {
+      const closable = this.livePathClosable();
+      const closeRadiusMm = this.livePathCloseRadiusMm();
+      const isClosedShape = closeRadiusMm > 0;
+      const strokeColor = closable ? (isDark ? '#34d399' : '#10b981') : pal.livePath;
+      const fillColor = closable
+        ? isDark
+          ? 'rgba(52, 211, 153, 0.2)'
+          : 'rgba(16, 185, 129, 0.16)'
+        : isDark
+          ? 'rgba(255, 122, 56, 0.12)'
+          : 'rgba(241, 102, 34, 0.1)';
+
       ctx.save();
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      ctx.strokeStyle = pal.livePath;
-      ctx.lineWidth = 3.5;
-      this.traceLine(ctx, live);
-      ctx.stroke();
+
+      if (isClosedShape && live.length >= 3) {
+        this.tracePoly(ctx, live);
+        ctx.fillStyle = fillColor;
+        ctx.fill();
+      }
+
+      if (live.length >= 2) {
+        ctx.strokeStyle = strokeColor;
+        ctx.lineWidth = 4;
+        this.traceLine(ctx, live);
+        ctx.stroke();
+
+        if (closable && isClosedShape) {
+          const firstPt = this.worldToScreen(live[0].x, live[0].y);
+          const lastPt = this.worldToScreen(live[live.length - 1].x, live[live.length - 1].y);
+          ctx.save();
+          ctx.setLineDash([7, 6]);
+          ctx.strokeStyle = strokeColor;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(lastPt.x, lastPt.y);
+          ctx.lineTo(firstPt.x, firstPt.y);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      const startPt = this.worldToScreen(live[0].x, live[0].y);
+      if (isClosedShape) {
+        const radiusPx = Math.max(12, closeRadiusMm * this.scale);
+        ctx.save();
+        ctx.setLineDash([5, 5]);
+        ctx.strokeStyle = strokeColor;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(startPt.x, startPt.y, radiusPx, 0, Math.PI * 2);
+        if (closable) {
+          ctx.fillStyle = fillColor;
+          ctx.fill();
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Start point anchor dot (shown for closed zones and driven paths)
+      ctx.fillStyle = pal.robotRing;
+      ctx.beginPath();
+      ctx.arc(startPt.x, startPt.y, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = strokeColor;
+      ctx.beginPath();
+      ctx.arc(startPt.x, startPt.y, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+
       ctx.restore();
     }
 

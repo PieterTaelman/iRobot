@@ -1,10 +1,9 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, effect, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Dispatcher } from '@ngrx/signals/events';
 import { ActiveRobotSession } from '../../../core/robot-link/active-robot-session';
 import { RobotLink } from '../../../core/robot-link/robot-link';
-import { GeoPoint } from '../../../core/robot-link/robot-link.models';
 import { MapCanvas } from '../../../shared/map-canvas/map-canvas';
 import { MapsStore } from '../data-access/maps-store';
 import { mapsPageEvents } from '../data-access/maps.events';
@@ -17,7 +16,6 @@ import { mapsPageEvents } from '../data-access/maps.events';
     <section class="irb-page">
       <div class="flex items-center justify-between gap-2">
         <h1 class="irb-page-title">Maps</h1>
-        <a routerLink="/map/wizard" class="irb-btn-primary min-h-12 px-4 text-sm">Mapping Wizard</a>
       </div>
 
       <div class="irb-card flex gap-2">
@@ -55,21 +53,11 @@ import { mapsPageEvents } from '../data-access/maps.events';
       @if (mapsStore.selected(); as map) {
         <div class="flex items-center justify-between gap-2">
           <span class="text-xs font-semibold text-irb-muted">
-            {{ map.workAreas.length }} areas · {{ map.noGoZones.length }} no-go · {{ map.channels.length }} channels
+            {{ map.workAreas.length }} cleaning · {{ map.noGoZones.length }} forbidden · {{ map.channels.length }} paths
           </span>
-          <button
-            type="button"
-            class="irb-touch min-h-10 cursor-pointer rounded-full border px-3.5 text-xs font-bold transition-colors"
-            [class.border-irb-accent]="drawMode() === 'rect'"
-            [class.bg-irb-accent-soft]="drawMode() === 'rect'"
-            [class.text-irb-accent]="drawMode() === 'rect'"
-            [class.border-irb-border]="drawMode() !== 'rect'"
-            [class.bg-irb-panel]="drawMode() !== 'rect'"
-            [class.text-irb-text]="drawMode() !== 'rect'"
-            (click)="toggleDrawNoGo()"
-          >
-            {{ drawMode() === 'rect' ? 'Drag to draw no-go…' : '+ Draw No-Go' }}
-          </button>
+          <a routerLink="/map/wizard" [queryParams]="{ mapId: map.id }" class="irb-btn-primary min-h-12 px-4 text-sm">
+            + Add Zone
+          </a>
         </div>
 
         <irb-map-canvas
@@ -78,8 +66,6 @@ import { mapsPageEvents } from '../data-access/maps.events';
           [noGoZones]="canvasNoGos()"
           [channels]="canvasChannels()"
           [pose]="canvasPose()"
-          [drawMode]="drawMode()"
-          (rectDrawn)="onNoGoDrawn($event)"
         />
 
         <div class="flex flex-col gap-2.5">
@@ -101,13 +87,28 @@ import { mapsPageEvents } from '../data-access/maps.events';
           @for (z of map.noGoZones; track z.id) {
             <div class="irb-card flex items-center justify-between border border-irb-accent/30 py-3">
               <div>
-                <div class="text-sm font-bold text-irb-accent">No-go: {{ z.name }}</div>
+                <div class="text-sm font-bold text-irb-accent">Forbidden: {{ z.name }}</div>
                 <div class="text-xs text-irb-muted">{{ z.source }}</div>
               </div>
               <button
                 type="button"
                 class="irb-touch cursor-pointer rounded-xl border-0 bg-irb-danger-soft px-3 text-xs font-semibold text-irb-danger"
                 (click)="deleteNoGo(map.id, z.id)"
+              >
+                Delete
+              </button>
+            </div>
+          }
+          @for (c of map.channels; track c.id) {
+            <div class="irb-card flex items-center justify-between border border-irb-border py-3">
+              <div>
+                <div class="text-sm font-bold text-irb-text">Path: {{ c.name }}</div>
+                <div class="text-xs text-irb-muted">{{ c.widthMm }} mm</div>
+              </div>
+              <button
+                type="button"
+                class="irb-touch cursor-pointer rounded-xl border-0 bg-irb-danger-soft px-3 text-xs font-semibold text-irb-danger"
+                (click)="deleteChannel(map.id, c.id)"
               >
                 Delete
               </button>
@@ -125,7 +126,6 @@ export class MapsPage implements OnInit {
   private readonly link = inject(RobotLink);
 
   protected newMapName = '';
-  protected readonly drawMode = signal<'none' | 'rect'>('none');
 
   protected readonly canvasAreas = computed(() =>
     (this.mapsStore.selected()?.workAreas ?? []).map((a) => ({
@@ -158,6 +158,17 @@ export class MapsPage implements OnInit {
     return t ? { x: t.x, y: t.y, theta: t.theta } : null;
   });
 
+  constructor() {
+    effect(() => {
+      const maps = this.mapsStore.maps();
+      if (!this.mapsStore.selected() && maps.length > 0) {
+        const activeMapId = this.session.activeRobot()?.activeMapId;
+        const preferred = maps.find((m) => m.id === activeMapId) ?? maps[0];
+        this.dispatcher.dispatch(mapsPageEvents.detailRequested(preferred.id));
+      }
+    });
+  }
+
   ngOnInit(): void {
     this.dispatcher.dispatch(mapsPageEvents.loadRequested(undefined));
   }
@@ -174,27 +185,15 @@ export class MapsPage implements OnInit {
     this.newMapName = '';
   }
 
-  protected toggleDrawNoGo(): void {
-    this.drawMode.update((m) => (m === 'rect' ? 'none' : 'rect'));
-  }
-
-  protected onNoGoDrawn(polygon: GeoPoint[]): void {
-    const map = this.mapsStore.selected();
-    this.drawMode.set('none');
-    if (!map) return;
-    this.dispatcher.dispatch(
-      mapsPageEvents.addNoGoZone({
-        mapId: map.id,
-        req: { name: `No-go ${map.noGoZones.length + 1}`, polygon, source: 'Drawn' },
-      }),
-    );
-  }
-
   protected deleteArea(mapId: string, areaId: string): void {
     this.dispatcher.dispatch(mapsPageEvents.deleteWorkArea({ mapId, areaId }));
   }
 
   protected deleteNoGo(mapId: string, zoneId: string): void {
     this.dispatcher.dispatch(mapsPageEvents.deleteNoGoZone({ mapId, zoneId }));
+  }
+
+  protected deleteChannel(mapId: string, channelId: string): void {
+    this.dispatcher.dispatch(mapsPageEvents.deleteChannel({ mapId, channelId }));
   }
 }

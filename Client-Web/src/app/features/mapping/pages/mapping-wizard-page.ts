@@ -1,7 +1,8 @@
-import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
-import { Dispatcher } from '@ngrx/signals/events';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { Dispatcher, Events } from '@ngrx/signals/events';
+import { MessageService } from '@openng/optimus-ui/api';
 import { Subscription } from 'rxjs';
 import { WakeLockService } from '../../../core/device/wake-lock';
 import { ActiveRobotSession } from '../../../core/robot-link/active-robot-session';
@@ -11,12 +12,35 @@ import { DualStickInput, mixDualStickDrive } from '../../../shared/joystick/driv
 import { DualJoystick } from '../../../shared/joystick/dual-joystick';
 import { MapCanvas } from '../../../shared/map-canvas/map-canvas';
 import { MapsStore } from '../../maps/data-access/maps-store';
-import { mapsPageEvents } from '../../maps/data-access/maps.events';
+import { mapsApiEvents, mapsPageEvents } from '../../maps/data-access/maps.events';
 import { AppSettingsStore } from '../../settings/data-access/app-settings-store';
+import {
+  RECORD_SAMPLE_STEP_MM,
+  RecordingKind,
+  ZONE_CLOSE_RADIUS_MM,
+  evaluateRecordingStatus,
+  finalizeRecordedPolygon,
+  simplifyDouglasPeucker,
+} from '../recording-geometry';
 
 type WizardStep = 'start' | 'record' | 'addMore';
 
-/** Full-screen Navimow-style guided mapping wizard using the dual single-axis joysticks. */
+interface ZoneTypeOption {
+  kind: RecordingKind;
+  label: string;
+  description: string;
+}
+
+const ZONE_TYPE_OPTIONS: readonly ZoneTypeOption[] = [
+  { kind: 'boundary', label: 'Cleaning zone', description: 'Drive around a room edge' },
+  { kind: 'nogo', label: 'Forbidden area', description: 'Drive around an area to avoid' },
+  { kind: 'channel', label: 'Path', description: 'Just drive to connect zones' },
+];
+
+const STALE_POSE_IGNORE_MS = 250;
+const REC_DONE_FALLBACK_MS = 1500;
+
+/** Full-screen Navimow-style guided zone creation wizard using the dual single-axis joysticks. */
 @Component({
   selector: 'irb-mapping-wizard-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -35,7 +59,10 @@ type WizardStep = 'start' | 'record' | 'addMore';
           [workAreas]="canvasAreas()"
           [noGoZones]="canvasNoGos()"
           [channels]="canvasChannels()"
-          [livePath]="livePoints()"
+          [livePath]="step() === 'record' ? recordingStatus().displayPoints : []"
+          [livePathClosable]="step() === 'record' && recordingStatus().canSave"
+          [livePathCloseRadiusMm]="step() === 'record' && recKind() !== 'channel' ? zoneCloseRadiusMm : 0"
+          [followPose]="step() === 'record'"
           [pose]="canvasPose()"
         />
       </div>
@@ -44,7 +71,7 @@ type WizardStep = 'start' | 'record' | 'addMore';
         <div class="relative z-20 flex h-full flex-col items-center justify-center p-4">
           <div class="irb-card flex w-full max-w-sm flex-col gap-4 p-5 shadow-xl">
             <div class="flex items-center justify-between">
-              <h1 class="m-0 font-display text-xl font-bold text-irb-text">Create Map</h1>
+              <h1 class="m-0 font-display text-xl font-bold text-irb-text">Create Zone</h1>
               <a
                 routerLink="/map"
                 aria-label="Close wizard"
@@ -65,6 +92,10 @@ type WizardStep = 'start' | 'record' | 'addMore';
 
             <div class="flex flex-col gap-2 rounded-2xl bg-irb-subtle p-3 text-xs">
               <div class="flex items-center justify-between">
+                <span class="text-irb-muted">Map</span>
+                <span class="font-semibold text-irb-text">{{ mapsStore.selected()?.name ?? 'New map' }}</span>
+              </div>
+              <div class="flex items-center justify-between">
                 <span class="text-irb-muted">Active robot</span>
                 <span class="font-semibold text-irb-text">{{ session.activeRobot()?.name ?? 'None' }}</span>
               </div>
@@ -80,92 +111,126 @@ type WizardStep = 'start' | 'record' | 'addMore';
               </div>
             </div>
 
-            <p class="m-0 text-xs text-irb-muted">
-              Place your Roomba on its dock before starting so the dock becomes origin <code>(0, 0)</code>.
-            </p>
+            @if (existingZoneCount() === 0) {
+              <p class="m-0 text-xs text-irb-muted">
+                Place your Roomba on its dock before starting so the dock becomes origin <code>(0, 0)</code>.
+              </p>
+            }
+
+            <div class="flex flex-col gap-2" role="radiogroup" aria-label="Zone type">
+              @for (opt of zoneTypeOptions; track opt.kind) {
+                <button
+                  type="button"
+                  role="radio"
+                  [attr.aria-checked]="recKind() === opt.kind"
+                  class="irb-touch flex min-h-12 cursor-pointer flex-col items-start justify-center rounded-xl border px-3.5 py-2 text-left transition-colors"
+                  [class.border-irb-accent]="recKind() === opt.kind"
+                  [class.bg-irb-accent-soft]="recKind() === opt.kind"
+                  [class.border-irb-border]="recKind() !== opt.kind"
+                  [class.bg-irb-panel]="recKind() !== opt.kind"
+                  (click)="recKind.set(opt.kind)"
+                >
+                  <span
+                    class="text-sm font-bold"
+                    [class.text-irb-accent]="recKind() === opt.kind"
+                    [class.text-irb-text]="recKind() !== opt.kind"
+                  >
+                    {{ opt.label }}
+                  </span>
+                  <span class="text-xs text-irb-muted">{{ opt.description }}</span>
+                </button>
+              }
+            </div>
 
             <div class="flex flex-col gap-1">
-              <label for="wizard-map-name" class="text-xs font-semibold text-irb-text">Map name</label>
+              <label for="wizard-zone-name" class="text-xs font-semibold text-irb-text">Zone name</label>
               <input
-                id="wizard-map-name"
+                id="wizard-zone-name"
                 type="text"
-                [(ngModel)]="itemName"
-                placeholder="e.g. Ground floor"
+                [(ngModel)]="zoneName"
+                [placeholder]="zoneNamePlaceholder()"
                 class="min-h-12 rounded-xl border border-irb-border bg-irb-panel px-3 text-sm text-irb-text"
               />
             </div>
 
-            <button type="button" class="irb-btn-primary w-full" (click)="beginMapping()">Start Mapping</button>
+            <button type="button" class="irb-btn-primary w-full" (click)="beginMapping()">
+              {{ recKind() === 'channel' ? 'Start Driving Path' : 'Start Mapping' }}
+            </button>
           </div>
         </div>
       } @else if (step() === 'record') {
-        <!-- Top recording overlay bar -->
+        <!-- Top recording overlay bar with always-visible guidance / almost-closed banner -->
         <div
-          class="pointer-events-none fixed inset-x-0 top-0 z-20 flex items-center justify-between gap-2 px-3 pt-[calc(0.75rem+env(safe-area-inset-top))]"
+          class="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-col gap-2 px-3 pt-[calc(0.75rem+env(safe-area-inset-top))]"
         >
-          <div
-            class="pointer-events-auto flex items-center gap-2 rounded-full bg-irb-ok-soft px-3.5 py-2 text-xs font-bold text-irb-ok shadow-sm"
-          >
-            <span class="h-2 w-2 rounded-full bg-irb-ok"></span>
-            <span>Mapping · {{ recKind() }}</span>
-            <span class="text-irb-text tabular-nums">({{ livePoints().length }})</span>
-          </div>
-
-          <div
-            class="hidden max-w-md rounded-full bg-white/88 px-4 py-2 text-center text-xs font-semibold text-irb-text shadow-sm backdrop-blur-md md:block dark:bg-slate-800/88"
-          >
-            Drive along the edge and return to start to close the {{ recKind() }}
-          </div>
-
-          <div class="pointer-events-auto flex items-center gap-2">
-            <button
-              type="button"
-              aria-label="Cancel recording"
-              class="irb-icon-btn is-dark h-11 w-11 min-w-11 min-h-11 rounded-full"
-              (click)="cancelRecording()"
+          <div class="flex items-center justify-between gap-2">
+            <div
+              class="pointer-events-auto flex items-center gap-2 rounded-full bg-irb-ok-soft px-3.5 py-2 text-xs font-bold text-irb-ok shadow-sm"
             >
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 24 24"
-                class="h-5 w-5"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.2"
+              <span class="h-2 w-2 rounded-full bg-irb-ok"></span>
+              <span>{{ recKindLabel() }}</span>
+              <span class="text-irb-text tabular-nums">({{ recordingStatus().displayPoints.length }})</span>
+            </div>
+
+            <div class="pointer-events-auto flex items-center gap-2">
+              <button
+                type="button"
+                class="irb-touch min-h-11 cursor-pointer rounded-full border border-irb-border bg-irb-panel/92 px-3.5 text-xs font-semibold text-irb-text shadow-sm backdrop-blur-md"
+                (click)="restartRecording()"
               >
-                <path stroke-linecap="round" stroke-linejoin="round" d="M6 6l12 12M18 6L6 18" />
-              </svg>
-            </button>
+                Reset start
+              </button>
+              <button
+                type="button"
+                aria-label="Cancel recording"
+                class="irb-icon-btn is-dark h-11 w-11 min-w-11 min-h-11 rounded-full"
+                (click)="cancelRecording()"
+              >
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  class="h-5 w-5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                >
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M6 6l12 12M18 6L6 18" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div
+            role="status"
+            aria-live="polite"
+            class="mx-auto max-w-md rounded-full px-4 py-2 text-center text-xs font-semibold shadow-sm backdrop-blur-md transition-colors"
+            [class.bg-irb-ok]="recordingStatus().canSave"
+            [class.text-white]="recordingStatus().canSave"
+            [class.shadow-lg]="recordingStatus().canSave"
+            [class.bg-irb-panel/92]="!recordingStatus().canSave"
+            [class.text-irb-text]="!recordingStatus().canSave"
+          >
+            {{ recordingStatus().hint }}
           </div>
         </div>
 
-        <!-- Bottom controls: Dual joysticks + center Eraser & Done -->
+        <!-- Bottom controls: Create & Save button + Dual joysticks -->
         <div
           class="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col gap-3 px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:px-10"
         >
-          <div class="pointer-events-auto mx-auto flex items-center gap-2">
-            <input
-              type="text"
-              aria-label="Name for recorded shape"
-              [(ngModel)]="itemName"
-              [placeholder]="'Name for ' + recKind()"
-              class="min-h-11 w-40 rounded-full border border-irb-border bg-irb-panel/92 px-3.5 text-xs font-medium text-irb-text shadow-sm backdrop-blur-md"
-            />
+          <div class="pointer-events-auto mx-auto flex items-center justify-center">
             <button
               type="button"
-              class="irb-touch min-h-11 cursor-pointer rounded-full border-0 bg-irb-charcoal px-4 text-xs font-bold text-white shadow-md active:bg-amber-600"
-              (pointerdown)="setErase(true)"
-              (pointerup)="setErase(false)"
-              (pointercancel)="setErase(false)"
-            >
-              Hold Eraser
-            </button>
-            <button
-              type="button"
-              class="irb-btn-primary min-h-11 rounded-full px-5 text-xs"
-              [disabled]="!closable() && livePoints().length < 3"
+              class="irb-touch min-h-12 cursor-pointer rounded-full border-0 px-6 text-sm font-bold transition-all disabled:cursor-not-allowed disabled:opacity-50"
+              [class.bg-irb-ok]="recordingStatus().canSave && !savingZone()"
+              [class.text-white]="recordingStatus().canSave && !savingZone()"
+              [class.shadow-lg]="recordingStatus().canSave && !savingZone()"
+              [class.bg-irb-charcoal]="!recordingStatus().canSave || savingZone()"
+              [class.text-white]="!recordingStatus().canSave || savingZone()"
+              [disabled]="!recordingStatus().canSave || savingZone()"
               (click)="finishRecording()"
             >
-              Done
+              {{ saveButtonLabel() }}
             </button>
           </div>
 
@@ -178,14 +243,14 @@ type WizardStep = 'start' | 'record' | 'addMore';
           </div>
         </div>
       } @else {
-        <!-- Add more / Save & Dock overlay (matches design 5.jpg) -->
+        <!-- Add more / Save & Dock overlay -->
         <div
           class="pointer-events-none fixed inset-x-0 top-0 z-20 flex items-center justify-between px-4 pt-[calc(0.75rem+env(safe-area-inset-top))]"
         >
           <div
             class="pointer-events-auto rounded-full bg-irb-panel/92 px-4 py-2 text-xs font-semibold text-irb-text shadow-sm backdrop-blur-md"
           >
-            Tap Save &amp; Dock when finished, or record another zone.
+            Tap Save &amp; Dock when finished, or add another zone.
           </div>
           <a
             routerLink="/map"
@@ -205,18 +270,21 @@ type WizardStep = 'start' | 'record' | 'addMore';
           </a>
         </div>
 
-        <div class="fixed right-4 bottom-[calc(1.5rem+env(safe-area-inset-bottom))] z-20 flex w-48 flex-col gap-2.5">
+        <div class="fixed right-4 bottom-[calc(1.5rem+env(safe-area-inset-bottom))] z-20 flex w-52 flex-col gap-2.5">
           <button type="button" class="irb-btn-primary w-full shadow-lg" (click)="saveAndDock()">
             Save &amp; Dock
           </button>
-          <button type="button" class="irb-btn-charcoal w-full text-sm shadow-lg" (click)="startRecording('boundary')">
-            + Boundary
+          <button type="button" class="irb-btn-charcoal w-full text-sm shadow-lg" (click)="openCreateZone()">
+            + Add another zone
           </button>
-          <button type="button" class="irb-btn-charcoal w-full text-sm shadow-lg" (click)="startRecording('nogo')">
-            + Off-limit island
+          <button type="button" class="irb-btn-charcoal w-full text-sm shadow-lg" (click)="openCreateZone('boundary')">
+            + Cleaning zone
           </button>
-          <button type="button" class="irb-btn-charcoal w-full text-sm shadow-lg" (click)="startRecording('channel')">
-            + Channel
+          <button type="button" class="irb-btn-charcoal w-full text-sm shadow-lg" (click)="openCreateZone('nogo')">
+            + Forbidden area
+          </button>
+          <button type="button" class="irb-btn-charcoal w-full text-sm shadow-lg" (click)="openCreateZone('channel')">
+            + Path
           </button>
         </div>
       }
@@ -224,7 +292,10 @@ type WizardStep = 'start' | 'record' | 'addMore';
   `,
 })
 export class MappingWizardPage implements OnInit, OnDestroy {
+  private readonly route = inject(ActivatedRoute);
+  private readonly events = inject(Events);
   private readonly dispatcher = inject(Dispatcher);
+  private readonly messages = inject(MessageService);
   private readonly link = inject(RobotLink);
   private readonly wakeLock = inject(WakeLockService);
   private readonly settings = inject(AppSettingsStore);
@@ -232,15 +303,36 @@ export class MappingWizardPage implements OnInit, OnDestroy {
   protected readonly mapsStore = inject(MapsStore);
   private readonly subs = new Subscription();
 
+  protected readonly zoneTypeOptions = ZONE_TYPE_OPTIONS;
+  protected readonly zoneCloseRadiusMm = ZONE_CLOSE_RADIUS_MM;
   protected readonly step = signal<WizardStep>('start');
-  protected readonly recKind = signal<'boundary' | 'nogo' | 'channel'>('boundary');
-  protected readonly livePoints = signal<GeoPoint[]>([]);
-  protected readonly closable = computed(() => this.link.latestTelemetry()?.recording?.closable ?? false);
+  protected readonly recKind = signal<RecordingKind>('boundary');
+  protected readonly robotRecordedPoints = signal<GeoPoint[]>([]);
+  protected readonly telemetryPoints = signal<GeoPoint[]>([]);
+  protected readonly savingZone = signal(false);
   protected readonly joystickSize = signal(this.computeJoystickSize());
-  protected itemName = '';
+  protected zoneName = '';
 
   private driveTimer?: ReturnType<typeof setInterval>;
+  private recDoneFallbackTimer?: ReturnType<typeof setTimeout>;
   private lastVec: DualStickInput = { throttle: 0, turn: 0, active: false };
+  private mapStartAtMs = 0;
+  private lastSeenError: string | null = null;
+  private requestedMapId: string | null = null;
+  private awaitingApiSave = false;
+  private pendingSaveName = '';
+
+  protected readonly existingZoneCount = computed(() => {
+    const map = this.mapsStore.selected();
+    if (!map) {
+      return 0;
+    }
+    return map.workAreas.length + map.noGoZones.length + map.channels.length;
+  });
+
+  protected readonly livePoints = computed(() =>
+    this.robotRecordedPoints().length > 0 ? this.robotRecordedPoints() : this.telemetryPoints(),
+  );
 
   protected readonly canvasAreas = computed(() =>
     (this.mapsStore.selected()?.workAreas ?? []).map((a) => ({
@@ -269,52 +361,156 @@ export class MappingWizardPage implements OnInit, OnDestroy {
     return t ? { x: t.x, y: t.y, theta: t.theta } : null;
   });
 
+  protected readonly recordingStatus = computed(() =>
+    evaluateRecordingStatus(this.recKind(), this.livePoints(), this.canvasPose()),
+  );
+
+  protected readonly recKindLabel = computed(() => {
+    switch (this.recKind()) {
+      case 'nogo':
+        return 'Forbidden area';
+      case 'channel':
+        return 'Path';
+      default:
+        return 'Cleaning zone';
+    }
+  });
+
+  protected readonly zoneNamePlaceholder = computed(() => {
+    switch (this.recKind()) {
+      case 'nogo':
+        return 'e.g. Pet bowls';
+      case 'channel':
+        return 'e.g. Hallway path';
+      default:
+        return 'e.g. Living room';
+    }
+  });
+
+  protected readonly saveButtonLabel = computed(() => {
+    switch (this.recKind()) {
+      case 'nogo':
+        return 'Create & Save Forbidden Area';
+      case 'channel':
+        return 'Create & Save Path';
+      default:
+        return 'Create & Save Zone';
+    }
+  });
+
+  constructor() {
+    this.lastSeenError = this.link.lastError();
+    effect(() => {
+      const err = this.link.lastError();
+      if (err && err !== this.lastSeenError) {
+        this.lastSeenError = err;
+        if (this.savingZone() && !this.awaitingApiSave) {
+          this.clearRecDoneFallback();
+          this.savingZone.set(false);
+          this.messages.add({ severity: 'error', summary: 'Could not save zone', detail: err });
+        }
+      }
+    });
+
+    effect(() => {
+      if (this.requestedMapId) {
+        return;
+      }
+      const maps = this.mapsStore.maps();
+      if (!this.mapsStore.selected() && maps.length > 0) {
+        const activeMapId = this.session.activeRobot()?.activeMapId;
+        const preferred = maps.find((m) => m.id === activeMapId) ?? maps[0];
+        this.dispatcher.dispatch(mapsPageEvents.detailRequested(preferred.id));
+      }
+    });
+  }
+
   ngOnInit(): void {
+    const mapId = this.route.snapshot.queryParamMap.get('mapId');
+    this.requestedMapId = mapId;
+    if (mapId && this.mapsStore.selected()?.id !== mapId) {
+      this.dispatcher.dispatch(mapsPageEvents.detailRequested(mapId));
+    } else if (!this.mapsStore.selected() && this.mapsStore.maps().length === 0) {
+      this.dispatcher.dispatch(mapsPageEvents.loadRequested(undefined));
+    }
+
     if (this.settings.keepScreenAwake()) {
       void this.wakeLock.acquire();
     }
 
     this.subs.add(
-      this.link.recordedPoints.subscribe((ev) => {
-        this.livePoints.update((cur) => [...cur.slice(0, ev.from), ...ev.pts]);
+      this.events.on(mapsApiEvents.detailLoaded).subscribe(() => {
+        if (!this.awaitingApiSave) {
+          return;
+        }
+        this.awaitingApiSave = false;
+        this.clearRecDoneFallback();
+        this.messages.add({
+          severity: 'success',
+          summary: `${this.pendingSaveName} saved`,
+          detail: 'Added to your map.',
+        });
+        this.pendingSaveName = '';
+        this.zoneName = '';
+        this.robotRecordedPoints.set([]);
+        this.telemetryPoints.set([]);
+        this.savingZone.set(false);
+        this.step.set('addMore');
       }),
     );
+
+    this.subs.add(
+      this.events.on(mapsApiEvents.failed).subscribe(() => {
+        if (!this.awaitingApiSave) {
+          return;
+        }
+        this.awaitingApiSave = false;
+        this.pendingSaveName = '';
+        this.clearRecDoneFallback();
+        this.savingZone.set(false);
+      }),
+    );
+
+    this.subs.add(
+      this.link.recordedPoints.subscribe((ev) => {
+        if (this.step() !== 'record') {
+          return;
+        }
+        this.robotRecordedPoints.update((cur) => [...cur.slice(0, ev.from), ...ev.pts]);
+      }),
+    );
+
+    this.subs.add(
+      this.link.telemetry.subscribe((t) => {
+        if (this.step() !== 'record') {
+          return;
+        }
+        // Ignore stale pre-reset poses briefly right after map.start unless recording is already active.
+        if (t.recording === null && this.mapStartAtMs > 0 && Date.now() - this.mapStartAtMs < STALE_POSE_IGNORE_MS) {
+          return;
+        }
+        this.telemetryPoints.update((cur) => {
+          const prev = cur[cur.length - 1];
+          if (prev && Math.hypot(t.x - prev.x, t.y - prev.y) < RECORD_SAMPLE_STEP_MM) {
+            return cur;
+          }
+          return [...cur, { x: t.x, y: t.y }];
+        });
+      }),
+    );
+
     this.subs.add(
       this.link.recordingClosed.subscribe((ev) => {
-        const map = this.mapsStore.selected();
-        if (!map) return;
-        const name = this.itemName.trim() || `${ev.kind} ${Date.now() % 1000}`;
-        if (ev.kind === 'boundary') {
-          this.dispatcher.dispatch(
-            mapsPageEvents.addWorkArea({
-              mapId: map.id,
-              req: { name, polygon: ev.poly, source: 'Driven', cleanByDefault: true },
-            }),
-          );
-        } else if (ev.kind === 'nogo') {
-          this.dispatcher.dispatch(
-            mapsPageEvents.addNoGoZone({
-              mapId: map.id,
-              req: { name, polygon: ev.poly, source: 'Driven' },
-            }),
-          );
-        } else if (ev.kind === 'channel') {
-          this.dispatcher.dispatch(
-            mapsPageEvents.addChannel({
-              mapId: map.id,
-              req: { name, polyline: ev.poly, widthMm: 400 },
-            }),
-          );
-        }
-        this.itemName = '';
-        this.livePoints.set([]);
-        this.step.set('addMore');
+        this.clearRecDoneFallback();
+        const kind: RecordingKind = ev.kind === 'nogo' || ev.kind === 'channel' ? ev.kind : 'boundary';
+        this.saveRecordedShape(kind, ev.poly);
       }),
     );
   }
 
   ngOnDestroy(): void {
     this.stopDrive();
+    this.clearRecDoneFallback();
     this.subs.unsubscribe();
     void this.wakeLock.release();
   }
@@ -330,50 +526,98 @@ export class MappingWizardPage implements OnInit, OnDestroy {
     }
   }
 
-  protected beginMapping(): void {
+  protected openCreateZone(kind?: RecordingKind): void {
+    if (kind) {
+      this.recKind.set(kind);
+    }
+    this.zoneName = '';
+    this.step.set('start');
+  }
+
+  protected async beginMapping(): Promise<void> {
     const robot = this.session.activeRobot();
+    const shouldResetPose = !this.mapsStore.selected() || this.existingZoneCount() === 0;
     if (robot) {
-      this.session.reconnectNow();
+      if (this.link.mode() === 'offline') {
+        this.session.reconnectNow();
+      }
       if (!this.mapsStore.selected()) {
         this.dispatcher.dispatch(
           mapsPageEvents.createSubmitted({
             robotId: robot.id,
-            name: this.itemName.trim() || 'Home map',
+            name: 'Home map',
           }),
         );
       }
     }
-    this.link.sendMapping('map.start');
-    this.itemName = '';
-    this.startRecording('boundary');
+    if (shouldResetPose) {
+      this.mapStartAtMs = Date.now();
+      await this.link.sendMapping('map.start');
+    } else {
+      this.mapStartAtMs = 0;
+    }
+    await this.startRecording(this.recKind());
   }
 
-  protected startRecording(kind: 'boundary' | 'nogo' | 'channel'): void {
+  protected async startRecording(kind: RecordingKind): Promise<void> {
+    this.clearRecDoneFallback();
+    this.awaitingApiSave = false;
     this.recKind.set(kind);
-    this.livePoints.set([]);
+    this.robotRecordedPoints.set([]);
+    this.telemetryPoints.set([]);
+    this.savingZone.set(false);
     this.step.set('record');
-    this.link.sendMapping('rec.start', kind);
+    await this.link.sendMapping('rec.start', kind);
   }
 
-  protected setErase(on: boolean): void {
-    this.link.sendMapping('rec.erase', null, on);
-  }
-
-  protected finishRecording(): void {
+  protected async restartRecording(): Promise<void> {
     this.stopDrive();
-    this.link.sendMapping('rec.done');
+    this.link.sendDrive(0, 0);
+    await this.startRecording(this.recKind());
+  }
+
+  protected async finishRecording(): Promise<void> {
+    if (this.savingZone()) {
+      return;
+    }
+    this.stopDrive();
+    this.link.sendDrive(0, 0);
+    this.savingZone.set(true);
+
+    const robotIsRecording = Boolean(this.link.latestTelemetry()?.recording) || this.robotRecordedPoints().length > 0;
+    if (robotIsRecording) {
+      this.lastSeenError = this.link.lastError();
+      this.clearRecDoneFallback();
+      this.recDoneFallbackTimer = setTimeout(() => {
+        this.recDoneFallbackTimer = undefined;
+        if (this.savingZone() && !this.awaitingApiSave) {
+          this.saveRecordedShape(this.recKind(), this.buildLocalGeometry());
+        }
+      }, REC_DONE_FALLBACK_MS);
+      await this.link.sendMapping('rec.done');
+      return;
+    }
+
+    this.saveRecordedShape(this.recKind(), this.buildLocalGeometry());
   }
 
   protected cancelRecording(): void {
     this.stopDrive();
-    this.link.sendMapping('rec.cancel');
-    this.livePoints.set([]);
+    this.clearRecDoneFallback();
+    this.awaitingApiSave = false;
+    this.pendingSaveName = '';
+    void this.link.sendMapping('rec.cancel');
+    this.robotRecordedPoints.set([]);
+    this.telemetryPoints.set([]);
+    this.savingZone.set(false);
     this.step.set('addMore');
   }
 
   protected saveAndDock(): void {
     this.stopDrive();
+    this.clearRecDoneFallback();
     this.link.sendDock();
+    this.zoneName = '';
     this.step.set('start');
   }
 
@@ -387,6 +631,65 @@ export class MappingWizardPage implements OnInit, OnDestroy {
     } else {
       this.stopDrive();
       this.link.sendDrive(0, 0);
+    }
+  }
+
+  private buildLocalGeometry(): GeoPoint[] {
+    const pts = this.recordingStatus().displayPoints;
+    return this.recKind() === 'channel' ? simplifyDouglasPeucker(pts) : finalizeRecordedPolygon(pts);
+  }
+
+  private saveRecordedShape(kind: RecordingKind, poly: GeoPoint[]): void {
+    const map = this.mapsStore.selected();
+    if (!map) {
+      this.savingZone.set(false);
+      this.messages.add({
+        severity: 'error',
+        summary: 'Could not save zone',
+        detail: 'No active map is selected yet. Please try again in a moment.',
+      });
+      return;
+    }
+
+    const customName = this.zoneName.trim();
+    const geometry = kind === 'channel' ? poly : finalizeRecordedPolygon(poly);
+    let name: string;
+
+    this.awaitingApiSave = true;
+    if (kind === 'boundary') {
+      name = customName || `Zone ${map.workAreas.length + 1}`;
+      this.pendingSaveName = name;
+      this.dispatcher.dispatch(
+        mapsPageEvents.addWorkArea({
+          mapId: map.id,
+          req: { name, polygon: geometry, source: 'Driven', cleanByDefault: true },
+        }),
+      );
+    } else if (kind === 'nogo') {
+      name = customName || `Forbidden area ${map.noGoZones.length + 1}`;
+      this.pendingSaveName = name;
+      this.dispatcher.dispatch(
+        mapsPageEvents.addNoGoZone({
+          mapId: map.id,
+          req: { name, polygon: geometry, source: 'Driven' },
+        }),
+      );
+    } else {
+      name = customName || `Path ${map.channels.length + 1}`;
+      this.pendingSaveName = name;
+      this.dispatcher.dispatch(
+        mapsPageEvents.addChannel({
+          mapId: map.id,
+          req: { name, polyline: geometry, widthMm: 400 },
+        }),
+      );
+    }
+  }
+
+  private clearRecDoneFallback(): void {
+    if (this.recDoneFallbackTimer) {
+      clearTimeout(this.recDoneFallbackTimer);
+      this.recDoneFallbackTimer = undefined;
     }
   }
 

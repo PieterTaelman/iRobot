@@ -45,14 +45,29 @@ public sealed class MapTests
     }
 
     [TestMethod]
-    public void AddNoGoZone_OutsideWorkAreas_ThrowsDomainException()
+    public void AddWorkArea_OverlappingExistingArea_Succeeds()
     {
         var map = Map.Create(Guid.CreateVersion7(), "Downstairs", RobotTestData.FixedNow, "tester");
-        map.AddWorkArea("Kitchen", RoomA, GeometrySource.Driven, true, RobotTestData.FixedNow, "tester");
+        GeoPoint[] overlapping = [new(1000, 1000), new(3000, 1000), new(3000, 3000), new(1000, 3000)];
+
+        map.AddWorkArea("Living", RoomA, GeometrySource.Driven, true, RobotTestData.FixedNow, "tester");
+        map.AddWorkArea("Dining", overlapping, GeometrySource.Driven, true, RobotTestData.FixedNow, "tester");
+
+        map.WorkAreas.Count.ShouldBe(2);
+        map.Version.ShouldBe(3);
+    }
+
+    [TestMethod]
+    public void AddNoGoZone_StandaloneOrOverlapping_Succeeds()
+    {
+        var map = Map.Create(Guid.CreateVersion7(), "Downstairs", RobotTestData.FixedNow, "tester");
         GeoPoint[] far = [new(5000, 5000), new(5500, 5000), new(5500, 5500), new(5000, 5500)];
 
-        Should.Throw<DomainException>(() =>
-            map.AddNoGoZone("Far", far, GeometrySource.Drawn, RobotTestData.FixedNow, "tester"));
+        var zone = map.AddNoGoZone("Stairs", far, GeometrySource.Driven, RobotTestData.FixedNow, "tester");
+
+        zone.Name.ShouldBe("Stairs");
+        map.NoGoZones.Count.ShouldBe(1);
+        map.Version.ShouldBe(2);
     }
 
     [TestMethod]
@@ -69,12 +84,14 @@ public sealed class MapTests
     }
 
     [TestMethod]
-    public void AddChannel_EndpointTooFar_ThrowsDomainException()
+    public void AddChannel_FreelyDrivenConnectingZones_Succeeds()
     {
         var map = Map.Create(Guid.CreateVersion7(), "Downstairs", RobotTestData.FixedNow, "tester");
-        map.AddWorkArea("A", RoomA, GeometrySource.Driven, true, RobotTestData.FixedNow, "tester");
 
-        Should.Throw<DomainException>(() =>
-            map.AddChannel("Bad", [new(1900, 1000), new(4000, 1000)], 400, RobotTestData.FixedNow, "tester"));
+        var ch = map.AddChannel("Hallway", [new(0, 0), new(4000, 1000)], 400, RobotTestData.FixedNow, "tester");
+
+        ch.Name.ShouldBe("Hallway");
+        map.Channels.Count.ShouldBe(1);
+        map.Version.ShouldBe(2);
     }
 }

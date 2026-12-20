@@ -186,7 +186,6 @@ public sealed class Map
         string createdBy)
     {
         var zone = NoGoZone.Create(Id, name, polygon, source, now, createdBy);
-        EnsureNoGoIntersectsWorkArea(zone.Polygon);
         _noGoZones.Add(zone);
         BumpVersion(now, createdBy);
         return zone;
@@ -204,7 +203,6 @@ public sealed class Map
             ?? throw new KeyNotFoundException($"No-go zone '{zoneId}' was not found on map '{Id}'.");
 
         zone.Update(name, polygon, source, now, modifiedBy);
-        EnsureNoGoIntersectsWorkArea(zone.Polygon);
         BumpVersion(now, modifiedBy);
         return zone;
     }
@@ -228,7 +226,6 @@ public sealed class Map
         string createdBy)
     {
         var channel = Channel.Create(Id, name, polyline, widthMm, now, createdBy);
-        EnsureChannelEndpointsNearWorkAreas(channel.Polyline);
         _channels.Add(channel);
         BumpVersion(now, createdBy);
         return channel;
@@ -246,7 +243,6 @@ public sealed class Map
             ?? throw new KeyNotFoundException($"Channel '{channelId}' was not found on map '{Id}'.");
 
         channel.Update(name, polyline, widthMm, now, modifiedBy);
-        EnsureChannelEndpointsNearWorkAreas(channel.Polyline);
         BumpVersion(now, modifiedBy);
         return channel;
     }
@@ -272,39 +268,5 @@ public sealed class Map
     {
         ModifiedAt = now;
         ModifiedBy = MapValidation.ValidateUser(modifiedBy);
-    }
-
-    private void EnsureNoGoIntersectsWorkArea(IReadOnlyList<GeoPoint> polygon)
-    {
-        if (_workAreas.Count == 0)
-        {
-            throw new DomainException("Add a work area before creating a no-go zone.");
-        }
-
-        var overlapsAny = _workAreas.Any(area => PolygonGeometry.PolygonsOverlapOrTouch(area.Polygon, polygon));
-        if (!overlapsAny)
-        {
-            throw new DomainException("A no-go zone must lie at least partly inside a work area.");
-        }
-    }
-
-    private void EnsureChannelEndpointsNearWorkAreas(IReadOnlyList<GeoPoint> polyline)
-    {
-        if (_workAreas.Count == 0)
-        {
-            throw new DomainException("Add work areas before creating a channel.");
-        }
-
-        var start = polyline[0];
-        var end = polyline[^1];
-
-        var startNear = _workAreas.Any(a => PolygonGeometry.DistanceToPolygon(a.Polygon, start) <= Channel.MaxEndpointDistanceMm);
-        var endNear = _workAreas.Any(a => PolygonGeometry.DistanceToPolygon(a.Polygon, end) <= Channel.MaxEndpointDistanceMm);
-
-        if (!startNear || !endNear)
-        {
-            throw new DomainException(
-                $"Both ends of a channel must be within {Channel.MaxEndpointDistanceMm:0} mm of a work area.");
-        }
     }
 }

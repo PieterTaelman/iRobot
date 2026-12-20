@@ -6,8 +6,8 @@ Navimow-style indoor mapping built on a dock-relative coordinate frame (`(0, 0)`
 - **Domain invariants** (`Irb.Core.Domain.Maps.Map`):
   - Every child mutation increments `Map.Version` so connected robots auto-sync.
   - Deleting a robot's active map throws `DomainException` (HTTP 400).
-  - Work areas require ≥ 3 corners, ≥ 0.5 m², and no self-intersection.
-  - No-go zones must overlap or touch at least one work area.
-  - Channels require ≥ 2 points, width 200–1000 mm (default 400 mm), and both ends within 500 mm of a work area.
+  - Cleaning zones (work areas) require ≥ 3 corners, ≥ 0.5 m², and no self-intersection; overlapping zones are allowed.
+  - Forbidden areas (no-go zones) require ≥ 3 corners and no self-intersection; they may overlap zones or exist standalone before cleaning zones are added.
+  - Paths (channels) require ≥ 2 points and width 200–1000 mm (default 400 mm); they can be driven freely to connect zones without endpoint proximity restrictions.
 - **Endpoints**: `/api/v1/maps` with child routes `/work-areas`, `/no-go-zones`, and `/channels`.
-- **Frontend**: `Client-Web/src/app/features/maps` (light blueprint editor + finger-drawn no-go rectangles) and `features/mapping` (full-screen wizard with dual single-axis proportional joysticks + hold-to-erase + Done, reusing the persisted Direct pairing token from `/settings`).
+- **Frontend**: `Client-Web/src/app/features/maps` (light blueprint editor displaying semi-transparent overlapping cleaning zones, forbidden areas, and paths with `+ Add Zone` on the selected map and delete actions; no `+ Draw No-Go` button) and `features/mapping` (full-screen **Create Zone** wizard with zone type selector for **Cleaning zone**, **Forbidden area**, or **Path**, optional **Zone name**, dual single-axis proportional joysticks, live traced path with start anchor/ring preview, free driving for paths, pose preservation on non-empty maps, `Reset start`, almost-closed detection that enables **Create & Save**, and API-confirmed saving, reusing the persisted Direct pairing token from `/settings`).

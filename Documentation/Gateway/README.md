@@ -10,4 +10,4 @@ Two paths to the Roomba 965:
 - **Remote API**: `/api/v1/robots/{id}/remote/{drive,stop,dock,mapping}` and matching SignalR hub methods. Wheel speeds are clamped to `Robot.MaxDriveSpeedMmPerSec`.
 - **Direct pairing token & preferences**: Stored client-side in `/settings` (`AppSettingsStore`, `localStorage` key `irb.settings.v1`) and synced automatically into `RobotLink` via `ActiveRobotSession`.
 - **Manual controller**: Full-screen dual single-axis proportional joysticks (`DualJoystick`: left vertical Front/Back controls speed, right horizontal Left/Right steers with zero-turn spin when centered; keyboard `WASD`/Arrows/`Space`).
-- **Simulator**: `Code/Server/Irb.RobotSimulator` (opt-in in `AppHost.cs` via `RobotSimulator:Enabled=true`).
+- **Simulator**: `Code/Server/Irb.RobotSimulator` (opt-in in `AppHost.cs` via `RobotSimulator:Enabled=true`). Reads from the `RobotSimulator` configuration section (`appsettings.json`, `appsettings.{Environment}.json`, user-secrets, or `RobotSimulator__*` environment variables).

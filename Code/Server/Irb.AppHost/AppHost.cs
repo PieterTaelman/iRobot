@@ -80,12 +80,12 @@ if (builder.Configuration["RobotSimulator:Enabled"] is "true" or "True")
 {
     var simApiKey = builder.Configuration["RobotSimulator:ApiKey"] ?? string.Empty;
     var simRobotId = builder.Configuration["RobotSimulator:RobotId"] ?? "0192b100-0000-7000-8000-000000000001";
-    var simWsUrl = builder.Configuration["RobotSimulator:ServerWsUrl"] ?? "ws://127.0.0.1:5180/ws/robot";
+    var simWsUrl = builder.Configuration["RobotSimulator:ServerWsUrl"] ?? "wss://localhost:7101/ws/robot";
 
     builder.AddProject<Projects.Irb_RobotSimulator>("robot-simulator")
-        .WithEnvironment("SIM_SERVER_WS_URL", simWsUrl)
-        .WithEnvironment("SIM_ROBOT_ID", simRobotId)
-        .WithEnvironment("SIM_API_KEY", simApiKey)
+        .WithEnvironment("RobotSimulator__ServerWsUrl", simWsUrl)
+        .WithEnvironment("RobotSimulator__RobotId", simRobotId)
+        .WithEnvironment("RobotSimulator__ApiKey", simApiKey)
         .WaitFor(api);
 }
 

@@ -5,6 +5,39 @@ export interface GeoPoint {
   y: number;
 }
 
+/**
+ * Accepts point arrays encoded either as `{ x, y }` objects (SignalR / PointDto)
+ * or `[x, y]` tuples (direct M5 WebSocket) and drops entries with non-finite coordinates.
+ */
+export function normalizeGeoPoints(raw: unknown): GeoPoint[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+
+  const points: GeoPoint[] = [];
+  for (const entry of raw) {
+    if (Array.isArray(entry) && entry.length >= 2) {
+      const x = Number(entry[0]);
+      const y = Number(entry[1]);
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        points.push({ x, y });
+      }
+      continue;
+    }
+
+    if (entry && typeof entry === 'object' && 'x' in entry && 'y' in entry) {
+      const obj = entry as { x: unknown; y: unknown };
+      const x = Number(obj.x);
+      const y = Number(obj.y);
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        points.push({ x, y });
+      }
+    }
+  }
+
+  return points;
+}
+
 export interface LiveRunState {
   runId: string | null;
   state: string;

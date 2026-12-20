@@ -103,19 +103,50 @@ public sealed class MapsEndpointTests
     }
 
     [TestMethod]
-    public async Task AddNoGoZone_OutsideWorkAreas_Returns400()
+    public async Task AddOverlappingZonesAndStandaloneForbiddenOrPath_Succeeds()
     {
         var ct = TestContext.CancellationToken;
         var robot = (await (await _client.PostAsJsonAsync("/api/v1/robots", new RegisterRobotRequest("Roomba 965"), ct))
             .Content.ReadFromJsonAsync<RegisterRobotResponse>(JsonOptions, ct))!.Robot;
-        var map = (await (await _client.PostAsJsonAsync("/api/v1/maps", new CreateMapRequest(robot.Id, "Empty"), ct))
+        var map = (await (await _client.PostAsJsonAsync("/api/v1/maps", new CreateMapRequest(robot.Id, "Ground"), ct))
             .Content.ReadFromJsonAsync<MapDetailResponse>(JsonOptions, ct))!;
 
-        var bad = await _client.PostAsJsonAsync(
-            $"/api/v1/maps/{map.Id}/no-go-zones",
-            new UpsertNoGoZoneRequest("Orphan", [new(0, 0), new(500, 0), new(500, 500)], "Drawn"),
+        var firstArea = await _client.PostAsJsonAsync(
+            $"/api/v1/maps/{map.Id}/work-areas",
+            new UpsertWorkAreaRequest(
+                "Living",
+                [new(0, 0), new(2000, 0), new(2000, 2000), new(0, 2000)],
+                "Driven",
+                true),
             ct);
+        firstArea.StatusCode.ShouldBe(HttpStatusCode.OK);
 
-        bad.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var overlappingArea = await _client.PostAsJsonAsync(
+            $"/api/v1/maps/{map.Id}/work-areas",
+            new UpsertWorkAreaRequest(
+                "Dining",
+                [new(1000, 1000), new(3000, 1000), new(3000, 3000), new(1000, 3000)],
+                "Driven",
+                true),
+            ct);
+        overlappingArea.StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var standaloneNoGo = await _client.PostAsJsonAsync(
+            $"/api/v1/maps/{map.Id}/no-go-zones",
+            new UpsertNoGoZoneRequest("Stairs", [new(5000, 5000), new(5500, 5000), new(5500, 5500)], "Driven"),
+            ct);
+        standaloneNoGo.StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var freePath = await _client.PostAsJsonAsync(
+            $"/api/v1/maps/{map.Id}/channels",
+            new UpsertChannelRequest("Hallway path", [new(0, 0), new(4500, 0)], 400),
+            ct);
+        freePath.StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var invalidNoGo = await _client.PostAsJsonAsync(
+            $"/api/v1/maps/{map.Id}/no-go-zones",
+            new UpsertNoGoZoneRequest("Too few corners", [new(0, 0), new(500, 0)], "Driven"),
+            ct);
+        invalidNoGo.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 }

@@ -18,7 +18,44 @@
       <p class="m-0 text-xs text-irb-muted">
         Copy this key into the M5StickC Plus setup page so it can connect to <code>/ws/robot</code>.
       </p>
-      <code class="rounded-xl bg-irb-panel p-3 text-xs break-all text-irb-text">{{ apiKey }}</code>
+      <div class="flex items-center gap-2">
+        <code class="min-w-0 flex-1 rounded-xl bg-irb-panel p-3 text-xs break-all text-irb-text">{{ apiKey }}</code>
+        <button
+          type="button"
+          class="irb-icon-btn h-12 w-12 shrink-0"
+          [attr.aria-label]="copiedField() === 'apiKey' ? 'API key copied' : 'Copy API key'"
+          (click)="copyToClipboard(apiKey, 'apiKey', 'API key')"
+        >
+          @if (copiedField() === 'apiKey') {
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              class="h-5 w-5 text-irb-ok"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.2"
+            >
+              <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+            </svg>
+          } @else {
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              class="h-5 w-5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"
+              />
+            </svg>
+          }
+        </button>
+      </div>
       <p-button label="I copied the key" severity="secondary" (onClick)="dismissApiKey()" />
     </div>
   }
@@ -54,9 +91,52 @@
     />
   </form>
 
-  @if (!isNew() && store.selected()) {
+  @if (!isNew() && store.selected(); as robot) {
     <div class="irb-card flex flex-col gap-3">
       <div class="text-sm font-bold text-irb-text">Connection &amp; danger zone</div>
+      <div class="flex flex-col gap-1">
+        <span class="text-xs font-semibold text-irb-text">Robot ID</span>
+        <div class="flex items-center gap-2">
+          <code class="min-w-0 flex-1 rounded-xl bg-irb-subtle p-3 text-xs break-all text-irb-text">{{
+            robot.id
+          }}</code>
+          <button
+            type="button"
+            class="irb-icon-btn h-12 w-12 shrink-0"
+            [attr.aria-label]="copiedField() === 'robotId' ? 'Robot ID copied' : 'Copy Robot ID'"
+            (click)="copyToClipboard(robot.id, 'robotId', 'Robot ID')"
+          >
+            @if (copiedField() === 'robotId') {
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                class="h-5 w-5 text-irb-ok"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.2"
+              >
+                <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+              </svg>
+            } @else {
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                class="h-5 w-5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"
+                />
+              </svg>
+            }
+          </button>
+        </div>
+      </div>
       <p-button
         label="Rotate API key"
         severity="secondary"
