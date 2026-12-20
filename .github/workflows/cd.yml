@@ -2,13 +2,31 @@ name: cd
 
 on:
   workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
 
 permissions:
   contents: read
 
 jobs:
-  deploy-placeholder:
-    name: Beelink deployment (configured in Phase 7)
+  deploy:
+    name: Build & deploy to Beelink (Podman)
     runs-on: ubuntu-latest
     steps:
-      - run: echo "Podman Beelink deployment is implemented in Phase 7."
+      - uses: actions/checkout@v5
+
+      - name: Build container image
+        run: podman build -f deploy/podman/Containerfile -t irobot:latest .
+
+      - name: Deploy over SSH (when configured)
+        if: ${{ secrets.BEELINK_HOST != '' }}
+        env:
+          BEELINK_HOST: ${{ secrets.BEELINK_HOST }}
+          BEELINK_USER: ${{ secrets.BEELINK_USER }}
+          BEELINK_SSH_KEY: ${{ secrets.BEELINK_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "$BEELINK_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          podman save irobot:latest | gzip | ssh -o StrictHostKeyChecking=accept-new "$BEELINK_USER@$BEELINK_HOST" "gunzip | podman load && systemctl --user restart irobot.service"

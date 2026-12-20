@@ -1,12 +1,36 @@
+using Irb.Core.Application.UseCases.Remote.Commands.SeekDock;
+using Irb.Core.Application.UseCases.Remote.Commands.SendDrive;
+using Irb.Core.Application.UseCases.Remote.Commands.SendMapping;
+using Irb.Core.Application.UseCases.Remote.Commands.StopRobot;
+using Mediator;
 using Microsoft.AspNetCore.SignalR;
 
 namespace Irb.WebApi.Realtime;
 
 /// <summary>
-/// Server-to-client push hub for robot updates and (in later phases) live telemetry and run progress.
+/// Server-to-client push hub and remote-control relay for robots, maps, telemetry and cleaning runs.
 /// </summary>
-public sealed class RobotHub : Hub
+public sealed class RobotHub(ISender sender) : Hub
 {
     public const string Path = "/hubs/robot";
     public const string RobotChangedEvent = "robotChanged";
+    public const string RobotConnectionChangedEvent = "robotConnectionChanged";
+    public const string RobotTelemetryEvent = "robotTelemetry";
+    public const string MapChangedEvent = "mapChanged";
+    public const string RunStatusChangedEvent = "runStatusChanged";
+    public const string RecordingPointsEvent = "recordingPoints";
+    public const string RecordingClosedEvent = "recordingClosed";
+    public const string RobotEventMessage = "robotEvent";
+
+    public Task SendDrive(Guid robotId, int left, int right, int seq) =>
+        sender.Send(new SendDriveCommand(robotId, left, right, seq), Context.ConnectionAborted).AsTask();
+
+    public Task StopRobot(Guid robotId) =>
+        sender.Send(new StopRobotCommand(robotId), Context.ConnectionAborted).AsTask();
+
+    public Task SeekDock(Guid robotId) =>
+        sender.Send(new SeekDockCommand(robotId), Context.ConnectionAborted).AsTask();
+
+    public Task SendMappingCommand(Guid robotId, string command, string? kind, bool? on) =>
+        sender.Send(new SendMappingCommand(robotId, command, kind, on), Context.ConnectionAborted).AsTask();
 }

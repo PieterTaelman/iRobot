@@ -4,12 +4,19 @@
   class="sticky top-0 z-10 flex h-[var(--irb-topbar-height)] items-center justify-between border-b border-irb-border bg-irb-panel px-4"
 >
   <a routerLink="/robots" class="font-display text-lg font-bold tracking-tight text-irb-text no-underline">IRobot</a>
-  <span class="irb-chip" [class.is-ok]="isOnline()">
-    {{ connectionLabel() }}
-  </span>
+  <div class="flex items-center gap-2">
+    @if (batteryPercent() !== null) {
+      <span class="irb-chip" [class.is-ok]="(batteryPercent() ?? 0) >= 30">{{ batteryPercent() }}%</span>
+    }
+    <span class="irb-chip" [class.is-ok]="isOnline()">
+      {{ connectionLabel() }}
+    </span>
+  </div>
 </header>
 
-<main class="min-h-[calc(100vh-var(--irb-topbar-height))]">
+<main
+  class="min-h-[calc(100vh-var(--irb-topbar-height))] pb-[calc(var(--irb-tabbar-height)+env(safe-area-inset-bottom))]"
+>
   <router-outlet />
 </main>
 

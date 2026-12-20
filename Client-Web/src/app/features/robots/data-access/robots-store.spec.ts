@@ -71,9 +71,7 @@ describe('RobotsStore', () => {
 
   it('reloads robots when robotHubEvents.robotChanged arrives', () => {
     const store = TestBed.inject(RobotsStore);
-    TestBed.inject(Dispatcher).dispatch(
-      robotHubEvents.robotChanged({ robotId: sampleRobot.id, kind: 'Updated' }),
-    );
+    TestBed.inject(Dispatcher).dispatch(robotHubEvents.robotChanged({ robotId: sampleRobot.id, kind: 'Updated' }));
 
     http
       .expectOne('https://api/api/v1/robots?page=1&pageSize=25&sortBy=Name&sortDescending=false')

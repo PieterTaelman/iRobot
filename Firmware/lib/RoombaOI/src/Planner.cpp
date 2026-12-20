@@ -4,9 +4,14 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <queue>
 
 namespace {
+
+constexpr uint16_t kInfCost = std::numeric_limits<uint16_t>::max();
+constexpr uint16_t kOrthoCost = 10;
+constexpr uint16_t kDiagCost = 14;
 
 struct Grid {
     double x0 = 0, y0 = 0, cell = 50;
@@ -45,8 +50,17 @@ bool lineClear(const Grid& g, Point a, Point b) {
     return true;
 }
 
-// A* from a to b over passable cells (a itself may be blocked: the robot is where it is).
-// Returns the smoothed waypoints after a, ending exactly at b; empty if unreachable.
+uint16_t heur(int c, int r, int bc, int br) {
+    const int dx = std::abs(c - bc);
+    const int dy = std::abs(r - br);
+    const int mn = std::min(dx, dy);
+    const int mx = std::max(dx, dy);
+    // Octile distance scaled by 10 (matches kOrthoCost = 10, kDiagCost = 14).
+    const int h = mn * kDiagCost + (mx - mn) * kOrthoCost;
+    return h >= kInfCost ? kInfCost - 1 : static_cast<uint16_t>(h);
+}
+
+// A* using uint16_t costs (cost * 10) to fit ESP32-PICO-D4 SRAM without PSRAM.
 std::vector<Point> route(const Grid& g, Point a, Point b, bool& ok) {
     ok = true;
     if (dist(a, b) < g.cell) return {b};
@@ -60,14 +74,13 @@ std::vector<Point> route(const Grid& g, Point a, Point b, bool& ok) {
         return {};
     }
     const int n = g.w * g.h;
-    std::vector<float> cost(n, 1e30f);
-    std::vector<int> from(n, -1);
-    using Item = std::pair<float, int>;
+    std::vector<uint16_t> cost(n, kInfCost);
+    std::vector<int32_t> from(n, -1);
+    using Item = std::pair<uint16_t, int32_t>;
     std::priority_queue<Item, std::vector<Item>, std::greater<Item>> open;
-    const int start = g.idx(ac, ar), goal = g.idx(bc, br);
-    auto heur = [&](int c, int r) { return static_cast<float>(std::hypot(c - bc, r - br)); };
+    const int32_t start = g.idx(ac, ar), goal = g.idx(bc, br);
     cost[start] = 0;
-    open.push({heur(ac, ar), start});
+    open.push({heur(ac, ar, bc, br), start});
     static const int dc[8] = {1, -1, 0, 0, 1, 1, -1, -1};
     static const int dr[8] = {0, 0, 1, -1, 1, -1, 1, -1};
     while (!open.empty()) {
@@ -75,19 +88,20 @@ std::vector<Point> route(const Grid& g, Point a, Point b, bool& ok) {
         open.pop();
         if (cur == goal) break;
         const int c = cur % g.w, r = cur / g.w;
-        if (f - heur(c, r) > cost[cur] + 1e-3f) continue;  // stale entry
+        const uint16_t hCur = heur(c, r, bc, br);
+        if (f > cost[cur] + hCur) continue;  // stale entry
         for (int k = 0; k < 8; ++k) {
             const int nc = c + dc[k], nr = r + dr[k];
             if (!g.inside(nc, nr)) continue;
-            const int ni = g.idx(nc, nr);
+            const int32_t ni = g.idx(nc, nr);
             if (!g.pass[ni]) continue;
-            // no corner cutting past blocked cells
             if (k >= 4 && (!g.pass[g.idx(c + dc[k], r)] || !g.pass[g.idx(c, r + dr[k])])) continue;
-            const float nc2 = cost[cur] + (k < 4 ? 1.0f : 1.41421f);
-            if (nc2 < cost[ni]) {
-                cost[ni] = nc2;
+            const uint32_t cand = static_cast<uint32_t>(cost[cur]) + (k < 4 ? kOrthoCost : kDiagCost);
+            if (cand < cost[ni] && cand < kInfCost) {
+                cost[ni] = static_cast<uint16_t>(cand);
                 from[ni] = cur;
-                open.push({nc2 + heur(nc, nr), ni});
+                const uint32_t prio = cand + heur(nc, nr, bc, br);
+                open.push({prio < kInfCost ? static_cast<uint16_t>(prio) : kInfCost - 1, ni});
             }
         }
     }
@@ -96,7 +110,7 @@ std::vector<Point> route(const Grid& g, Point a, Point b, bool& ok) {
         return {};
     }
     std::vector<Point> cells;
-    for (int i = goal; i != start && i >= 0; i = from[i]) cells.push_back(g.center(i % g.w, i / g.w));
+    for (int32_t i = goal; i != start && i >= 0; i = from[i]) cells.push_back(g.center(i % g.w, i / g.w));
     std::reverse(cells.begin(), cells.end());
     cells.back() = b;
 
@@ -123,6 +137,16 @@ struct Lane {
     Point a, b;
 };
 
+bool insideAnyCleanAreaOrChannel(const MapData& map, Point p) {
+    for (const Zone& z : map.zones) {
+        if (z.type == ZoneType::Clean && pointInPolygon(z.poly, p)) return true;
+    }
+    for (const Channel& ch : map.channels) {
+        if (ch.polyline.size() >= 2 && distToPolyline(ch.polyline, p) <= ch.widthMm / 2.0) return true;
+    }
+    return false;
+}
+
 }  // namespace
 
 bool touchesNoGo(const MapData& map, Point p, const PlanParams& params) {
@@ -145,20 +169,25 @@ Plan planCoverage(const MapData& map, const std::vector<int>& zoneIds, Point sta
         return plan;
     }
 
-    // ---- grid
+    // ---- grid bounds & adaptive resolution (ESP32 memory budget)
     double minX = 1e18, minY = 1e18, maxX = -1e18, maxY = -1e18;
     grow(minX, minY, maxX, maxY, start);
     grow(minX, minY, maxX, maxY, home);
     for (const Point& p : map.outline) grow(minX, minY, maxX, maxY, p);
     for (const Zone& z : map.zones)
         for (const Point& p : z.poly) grow(minX, minY, maxX, maxY, p);
+    for (const Channel& ch : map.channels)
+        for (const Point& p : ch.polyline) grow(minX, minY, maxX, maxY, p);
+
+    const double span = std::max(maxX - minX, maxY - minY);
     const double pad = 500;
     Grid g;
-    g.cell = P.cell;
+    g.cell = (span > P.largeMapSpanMm && P.cell < 100.0) ? 100.0 : P.cell;
+    plan.cellUsed = g.cell;
     g.x0 = minX - pad;
     g.y0 = minY - pad;
-    g.w = static_cast<int>(std::ceil((maxX - minX + 2 * pad) / P.cell));
-    g.h = static_cast<int>(std::ceil((maxY - minY + 2 * pad) / P.cell));
+    g.w = static_cast<int>(std::ceil((maxX - minX + 2 * pad) / g.cell));
+    g.h = static_cast<int>(std::ceil((maxY - minY + 2 * pad) / g.cell));
     if (static_cast<long long>(g.w) * g.h > 2000000) {
         plan.error = "map too large for the planner grid";
         return plan;
@@ -169,17 +198,25 @@ Plan planCoverage(const MapData& map, const std::vector<int>& zoneIds, Point sta
     for (int r = 0; r < g.h; ++r) {
         for (int c = 0; c < g.w; ++c) {
             const Point p = g.center(c, r);
-            bool ok = !haveOutline || pointInPolygon(map.outline, p) || dist(p, start) < P.startFreeRadius ||
-                      dist(p, home) < P.startFreeRadius;
+            bool ok = false;
+            if (haveOutline) {
+                ok = pointInPolygon(map.outline, p) || dist(p, start) < P.startFreeRadius ||
+                     dist(p, home) < P.startFreeRadius;
+            } else {
+                // Navimow mode: only work areas + channel corridors are passable.
+                ok = insideAnyCleanAreaOrChannel(map, p) || dist(p, start) < P.startFreeRadius ||
+                     dist(p, home) < P.startFreeRadius;
+            }
             for (const Zone& z : map.zones)
                 if (ok && z.type == ZoneType::NoGo && nearOrInside(z.poly, p, clearance)) ok = false;
             g.pass[g.idx(c, r)] = ok;
         }
     }
 
-    // ---- lanes (horizontal rows through each zone)
-    std::vector<Lane> lanes;
+    // ---- plan one work area at a time (keeps RAM & travel tidy across channels)
+    Point cur = start;
     for (const Zone* z : zones) {
+        std::vector<Lane> lanes;
         double zMinY = 1e18, zMaxY = -1e18;
         for (const Point& p : z->poly) {
             zMinY = std::min(zMinY, p.y);
@@ -212,46 +249,46 @@ Plan planCoverage(const MapData& map, const std::vector<int>& zoneIds, Point sta
                 }
             }
         }
-    }
-    if (lanes.empty()) {
-        plan.error = "the selected zones have no reachable area (too small, outside the outline, or blocked by forbidden zones)";
-        return plan;
+
+        std::vector<bool> done(lanes.size(), false);
+        for (size_t n = 0; n < lanes.size(); ++n) {
+            size_t best = lanes.size();
+            bool flip = false;
+            double bestD = 1e18;
+            for (size_t i = 0; i < lanes.size(); ++i) {
+                if (done[i]) continue;
+                double da = dist(cur, lanes[i].a), db = dist(cur, lanes[i].b);
+                if (std::min(da, db) < bestD) {
+                    bestD = std::min(da, db);
+                    best = i;
+                    flip = db < da;
+                }
+            }
+            done[best] = true;
+            Point entry = flip ? lanes[best].b : lanes[best].a;
+            Point exit = flip ? lanes[best].a : lanes[best].b;
+            bool ok;
+            std::vector<Point> r = route(g, cur, entry, ok);
+            if (!ok) {
+                ++plan.skipped;
+                continue;
+            }
+            for (const Point& p : r) {
+                plan.length += dist(cur, p);
+                plan.path.push_back(p);
+                cur = p;
+            }
+            plan.length += dist(cur, exit);
+            plan.path.push_back(exit);
+            cur = exit;
+            ++plan.lanes;
+        }
     }
 
-    // ---- order: nearest lane end next (gives back-and-forth on simple zones)
-    Point cur = start;
-    std::vector<bool> done(lanes.size(), false);
-    for (size_t n = 0; n < lanes.size(); ++n) {
-        size_t best = lanes.size();
-        bool flip = false;
-        double bestD = 1e18;
-        for (size_t i = 0; i < lanes.size(); ++i) {
-            if (done[i]) continue;
-            double da = dist(cur, lanes[i].a), db = dist(cur, lanes[i].b);
-            if (std::min(da, db) < bestD) {
-                bestD = std::min(da, db);
-                best = i;
-                flip = db < da;
-            }
-        }
-        done[best] = true;
-        Point entry = flip ? lanes[best].b : lanes[best].a;
-        Point exit = flip ? lanes[best].a : lanes[best].b;
-        bool ok;
-        std::vector<Point> r = route(g, cur, entry, ok);
-        if (!ok) {
-            ++plan.skipped;
-            continue;
-        }
-        for (const Point& p : r) {
-            plan.length += dist(cur, p);
-            plan.path.push_back(p);
-            cur = p;
-        }
-        plan.length += dist(cur, exit);
-        plan.path.push_back(exit);
-        cur = exit;
-        ++plan.lanes;
+    if (plan.lanes == 0) {
+        plan.error =
+            "the selected zones have no reachable area (too small, outside the outline, or blocked by forbidden zones)";
+        return plan;
     }
 
     // ---- back home
@@ -264,8 +301,5 @@ Plan planCoverage(const MapData& map, const std::vector<int>& zoneIds, Point sta
             cur = p;
         }
     }
-    // If home can't be reached the run ends at the last lane; Seek Dock takes over from there.
-    // (No straight-line fallback: it could cross a forbidden zone.)
-    if (plan.lanes == 0) plan.error = "no lane could be reached from the start";
     return plan;
 }

@@ -1,0 +1,244 @@
+import { DestroyRef, Injectable, inject, signal } from '@angular/core';
+import { HubConnectionState } from '@microsoft/signalr';
+import { Observable, Subject, Subscription } from 'rxjs';
+import { RobotHub } from '../realtime/robot-hub';
+import { LinkMode, RecordingClosedEvent, RecordingPointsEvent, RobotTelemetry } from './robot-link.models';
+
+/**
+ * Picks the fastest link to the robot automatically:
+ * 1. Direct WebSocket (wss://<directHost>/ws) on the home LAN for lowest latency.
+ * 2. Automatic fallback to the SignalR relay through the home server (works over Tailscale).
+ */
+@Injectable({ providedIn: 'root' })
+export class RobotLink {
+  private readonly hub = inject(RobotHub);
+  private readonly subs = new Subscription();
+
+  private readonly telemetry$ = new Subject<RobotTelemetry>();
+  private readonly recordedPoints$ = new Subject<RecordingPointsEvent>();
+  private readonly recordingClosed$ = new Subject<RecordingClosedEvent>();
+  private readonly modeChanged$ = new Subject<LinkMode>();
+
+  private directSocket?: WebSocket;
+  private activeRobotId = '';
+  private seq = 0;
+
+  readonly mode = signal<LinkMode>('offline');
+  readonly latestTelemetry = signal<RobotTelemetry | null>(null);
+  readonly activeRobot = signal<string>('');
+  readonly lastError = signal<string | null>(null);
+
+  readonly telemetry: Observable<RobotTelemetry> = this.telemetry$.asObservable();
+  readonly recordedPoints: Observable<RecordingPointsEvent> = this.recordedPoints$.asObservable();
+  readonly recordingClosed: Observable<RecordingClosedEvent> = this.recordingClosed$.asObservable();
+  readonly modeChanges: Observable<LinkMode> = this.modeChanged$.asObservable();
+
+  constructor() {
+    this.subs.add(
+      this.hub.robotTelemetry.subscribe((ev) => {
+        if (this.mode() === 'direct') {
+          return;
+        }
+        if (!this.activeRobotId || ev.robotId === this.activeRobotId) {
+          this.latestTelemetry.set(ev.telemetry);
+          this.telemetry$.next(ev.telemetry);
+          this.setMode('relay');
+        }
+      }),
+    );
+    this.subs.add(
+      this.hub.recordingPoints.subscribe((ev) => {
+        if (this.mode() !== 'direct') {
+          this.recordedPoints$.next(ev);
+        }
+      }),
+    );
+    this.subs.add(
+      this.hub.recordingClosed.subscribe((ev) => {
+        if (this.mode() !== 'direct') {
+          this.recordingClosed$.next(ev);
+        }
+      }),
+    );
+
+    inject(DestroyRef).onDestroy(() => {
+      this.subs.unsubscribe();
+      this.disconnectDirect();
+    });
+  }
+
+  selectRobot(robotId: string, directHost: string | null, pairingToken: string | null): void {
+    this.activeRobotId = robotId;
+    this.activeRobot.set(robotId);
+    this.lastError.set(null);
+
+    if (directHost) {
+      this.connectDirect(directHost, pairingToken ?? '');
+    } else {
+      this.disconnectDirect();
+      this.setMode(this.hub.state() === HubConnectionState.Connected ? 'relay' : 'offline');
+    }
+  }
+
+  connectDirect(host: string, pairingToken: string): void {
+    this.disconnectDirect();
+    const scheme = typeof location !== 'undefined' && location.protocol === 'http:' ? 'ws' : 'wss';
+    const url = host.includes('://') ? host : `${scheme}://${host}/ws`;
+
+    try {
+      const ws = new WebSocket(url);
+      this.directSocket = ws;
+
+      const fallbackTimer = setTimeout(() => {
+        if (ws.readyState !== WebSocket.OPEN) {
+          ws.close();
+          this.setMode(this.hub.state() === HubConnectionState.Connected ? 'relay' : 'offline');
+        }
+      }, 2000);
+
+      ws.onopen = () => {
+        clearTimeout(fallbackTimer);
+        ws.send(JSON.stringify({ t: 'hello', token: pairingToken }));
+        this.setMode('direct');
+      };
+
+      ws.onmessage = (event) => this.handleDirectMessage(String(event.data));
+
+      ws.onerror = () => {
+        clearTimeout(fallbackTimer);
+        this.setMode(this.hub.state() === HubConnectionState.Connected ? 'relay' : 'offline');
+      };
+
+      ws.onclose = () => {
+        clearTimeout(fallbackTimer);
+        if (this.directSocket === ws) {
+          this.directSocket = undefined;
+          this.setMode(this.hub.state() === HubConnectionState.Connected ? 'relay' : 'offline');
+        }
+      };
+    } catch {
+      this.setMode(this.hub.state() === HubConnectionState.Connected ? 'relay' : 'offline');
+    }
+  }
+
+  disconnectDirect(): void {
+    if (this.directSocket) {
+      this.directSocket.close();
+      this.directSocket = undefined;
+    }
+  }
+
+  sendDrive(left: number, right: number): void {
+    const seq = ++this.seq;
+    if (this.mode() === 'direct' && this.directSocket?.readyState === WebSocket.OPEN) {
+      this.directSocket.send(JSON.stringify({ t: 'drive', l: Math.round(left), r: Math.round(right), seq }));
+      return;
+    }
+    if (this.activeRobotId) {
+      void this.hub.sendDrive(this.activeRobotId, Math.round(left), Math.round(right), seq);
+    }
+  }
+
+  sendStop(): void {
+    if (this.mode() === 'direct' && this.directSocket?.readyState === WebSocket.OPEN) {
+      this.directSocket.send(JSON.stringify({ t: 'stop' }));
+      return;
+    }
+    if (this.activeRobotId) {
+      void this.hub.stopRobot(this.activeRobotId);
+    }
+  }
+
+  sendDock(): void {
+    if (this.mode() === 'direct' && this.directSocket?.readyState === WebSocket.OPEN) {
+      this.directSocket.send(JSON.stringify({ t: 'dock' }));
+      return;
+    }
+    if (this.activeRobotId) {
+      void this.hub.seekDock(this.activeRobotId);
+    }
+  }
+
+  sendMapping(command: string, kind: string | null = null, on: boolean | null = null): void {
+    if (this.mode() === 'direct' && this.directSocket?.readyState === WebSocket.OPEN) {
+      if (command === 'rec.start') {
+        this.directSocket.send(JSON.stringify({ t: command, kind: kind ?? 'boundary' }));
+      } else if (command === 'rec.erase') {
+        this.directSocket.send(JSON.stringify({ t: command, on: Boolean(on) }));
+      } else {
+        this.directSocket.send(JSON.stringify({ t: command }));
+      }
+      return;
+    }
+    if (this.activeRobotId) {
+      void this.hub.sendMappingCommand(this.activeRobotId, command, kind, on);
+    }
+  }
+
+  private setMode(next: LinkMode): void {
+    if (this.mode() !== next) {
+      this.mode.set(next);
+      this.modeChanged$.next(next);
+    }
+  }
+
+  private handleDirectMessage(raw: string): void {
+    try {
+      const msg = JSON.parse(raw) as Record<string, unknown>;
+      switch (msg['t']) {
+        case 'tele': {
+          const pose = (msg['pose'] as number[]) ?? [0, 0, 0];
+          const wheels = (msg['wheels'] as number[]) ?? [0, 0];
+          const tele: RobotTelemetry = {
+            x: pose[0] ?? 0,
+            y: pose[1] ?? 0,
+            theta: pose[2] ?? 0,
+            leftWheel: wheels[0] ?? 0,
+            rightWheel: wheels[1] ?? 0,
+            batteryPercent: Number(msg['bat'] ?? 0),
+            oiMode: String(msg['oi'] ?? 'unknown'),
+            bump: Number(msg['bump'] ?? 0),
+            cliff: Number(msg['cliff'] ?? 0),
+            wheelDrop: Number(msg['drop'] ?? 0),
+            run: null,
+            recording: msg['rec']
+              ? {
+                  kind: String((msg['rec'] as Record<string, unknown>)['kind'] ?? 'none'),
+                  pointCount: Number((msg['rec'] as Record<string, unknown>)['n'] ?? 0),
+                  closable: Boolean((msg['rec'] as Record<string, unknown>)['closable']),
+                }
+              : null,
+            timestamp: new Date().toISOString(),
+          };
+          this.latestTelemetry.set(tele);
+          this.telemetry$.next(tele);
+          break;
+        }
+        case 'rec.pts': {
+          const pts = ((msg['pts'] as [number, number][]) ?? []).map(([x, y]) => ({ x, y }));
+          this.recordedPoints$.next({
+            robotId: this.activeRobotId,
+            from: Number(msg['from'] ?? 0),
+            pts,
+          });
+          break;
+        }
+        case 'rec.closed': {
+          const poly = ((msg['poly'] as [number, number][]) ?? []).map(([x, y]) => ({ x, y }));
+          this.recordingClosed$.next({
+            robotId: this.activeRobotId,
+            kind: String(msg['kind'] ?? 'boundary'),
+            poly,
+          });
+          break;
+        }
+        case 'busy':
+        case 'error':
+          this.lastError.set(String(msg['msg'] ?? 'Robot rejected command'));
+          break;
+      }
+    } catch {
+      // Ignore malformed frame.
+    }
+  }
+}

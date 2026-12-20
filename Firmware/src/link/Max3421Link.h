@@ -17,6 +17,7 @@ public:
     uint16_t vendorId() const;
     uint16_t productId() const;
 
+    using OILink::write;
     bool write(const uint8_t* data, size_t len) override;
     int read(uint8_t* buf, size_t max) override;
 };

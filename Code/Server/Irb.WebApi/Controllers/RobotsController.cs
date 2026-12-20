@@ -6,7 +6,9 @@ using Irb.Core.Application.UseCases.Robots.Commands.SetActiveMap;
 using Irb.Core.Application.UseCases.Robots.Commands.UpdateRobot;
 using Irb.Core.Application.UseCases.Robots.Queries.GetRobotById;
 using Irb.Core.Application.UseCases.Robots.Queries.GetRobots;
+using Irb.Core.Application.UseCases.Robots.Queries.GetRobotStatus;
 using Irb.Core.Contracts.Common;
+using Irb.Core.Contracts.Remote;
 using Irb.Core.Contracts.Robots;
 using Mediator;
 using Microsoft.AspNetCore.Mvc;
@@ -36,6 +38,15 @@ public sealed class RobotsController(ISender sender) : ControllerBase
     public async Task<ActionResult<RobotResponse>> GetRobot(Guid id, CancellationToken cancellationToken)
     {
         var result = await sender.Send(new GetRobotByIdQuery(id), cancellationToken);
+        return Ok(result);
+    }
+
+    [HttpGet("{id:guid}/status")]
+    [ProducesResponseType<RobotStatusResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<RobotStatusResponse>> GetRobotStatus(Guid id, CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(new GetRobotStatusQuery(id), cancellationToken);
         return Ok(result);
     }
 

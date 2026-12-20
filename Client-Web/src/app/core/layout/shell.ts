@@ -3,6 +3,7 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { HubConnectionState } from '@microsoft/signalr';
 import { ToastModule } from '@openng/optimus-ui/toast';
 import { RobotHub } from '../realtime/robot-hub';
+import { RobotLink } from '../robot-link/robot-link';
 
 interface NavTab {
   label: string;
@@ -17,6 +18,7 @@ interface NavTab {
 })
 export class Shell {
   private readonly hub = inject(RobotHub);
+  private readonly link = inject(RobotLink);
 
   protected readonly tabs: readonly NavTab[] = [
     { label: 'Remote', route: '/remote' },
@@ -26,9 +28,21 @@ export class Shell {
     { label: 'Robots', route: '/robots' },
   ];
 
-  protected readonly isOnline = computed(() => this.hub.state() === HubConnectionState.Connected);
+  protected readonly batteryPercent = computed(() => this.link.latestTelemetry()?.batteryPercent ?? null);
+
+  protected readonly isOnline = computed(
+    () => this.link.mode() !== 'offline' || this.hub.state() === HubConnectionState.Connected,
+  );
 
   protected readonly connectionLabel = computed(() => {
+    switch (this.link.mode()) {
+      case 'direct':
+        return 'Direct';
+      case 'relay':
+        return 'Relay';
+      default:
+        break;
+    }
     switch (this.hub.state()) {
       case HubConnectionState.Connected:
         return 'Live';

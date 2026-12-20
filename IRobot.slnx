@@ -20,6 +20,7 @@
     <Project Path="Code/Server/Irb.WebApi/Irb.WebApi.csproj" />
     <Project Path="Code/Server/Irb.ServiceDefaults/Irb.ServiceDefaults.csproj" />
     <Project Path="Code/Server/Irb.AppHost/Irb.AppHost.csproj" />
+    <Project Path="Code/Server/Irb.RobotSimulator/Irb.RobotSimulator.csproj" />
   </Folder>
   <Folder Name="/Tests/">
     <Project Path="Code/Tests/Irb.Core.UnitTests/Irb.Core.UnitTests.csproj" />

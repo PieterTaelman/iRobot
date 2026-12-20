@@ -63,6 +63,12 @@
   </ItemGroup>
   <ItemGroup>
     <Build Include="dbo\Tables\Robot.sql" />
+    <Build Include="dbo\Tables\Map.sql" />
+    <Build Include="dbo\Tables\WorkArea.sql" />
+    <Build Include="dbo\Tables\NoGoZone.sql" />
+    <Build Include="dbo\Tables\Channel.sql" />
+    <Build Include="dbo\Tables\CleaningRun.sql" />
+    <Build Include="dbo\Tables\Schedule.sql" />
     <Build Include="dbo\Tables\Quartz.sql" />
   </ItemGroup>
   <ItemGroup>

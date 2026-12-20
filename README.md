@@ -37,7 +37,7 @@ for living architecture docs and decision records.
 |---|---|
 | Angular app | http://localhost:3000 |
 | Web API + Scalar docs | https://localhost:7101 / https://localhost:7101/scalar |
-| SQL Server (SSMS: use IP, not `localhost`) | `127.0.0.1,14330` |
+| SQL Server (SSMS: use IP, not `localhost`) | `127.0.0.1,14331` |
 | Mailpit & dbx | Links shown in the Aspire dashboard |
 
 ### Database rebuild & seed

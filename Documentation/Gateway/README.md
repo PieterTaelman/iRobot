@@ -1,0 +1,11 @@
+# Robot Gateway & Live Relay (Phases 3, 5 & 7)
+
+Two paths to the Roomba 965:
+
+1. **Direct** (`wss://<directHost>/ws`): Lowest-latency path on home Wi-Fi using the private CA in `deploy/certs/`. Single active controller enforced on the M5StickC Plus.
+2. **Relay** (`SignalR /hubs/robot` ↔ `Irb.WebApi` ↔ `/ws/robot`): Automatic fallback in `RobotLink` when outside the home LAN (Tailscale).
+
+- **`/ws/robot`**: Plain ASP.NET Core WebSocket endpoint (`RobotWebSocketEndpoint`). First message must be `hello` with `apiKey` (verified against `Robot.ApiKeyHash`). Auto-pushes `map.sync` when the robot reports an outdated `mapVersion`.
+- **Live cache**: `InMemoryRobotStateCache` stores latest telemetry in memory and throttles SignalR broadcasts to ≤ 5 Hz.
+- **Remote API**: `/api/v1/robots/{id}/remote/{drive,stop,dock,mapping}` and matching SignalR hub methods. Wheel speeds are clamped to `Robot.MaxDriveSpeedMmPerSec`.
+- **Simulator**: `Code/Server/Irb.RobotSimulator` (opt-in in `AppHost.cs` via `RobotSimulator:Enabled=true`).

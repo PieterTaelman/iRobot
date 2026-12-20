@@ -3,8 +3,10 @@ using Irb.Core.Application.Common.Abstractions;
 using Irb.Core.Application.Common.Exceptions;
 using Irb.Core.Application.Mappings;
 using Irb.Core.Application.Repositories;
+using Irb.Core.Application.UseCases.Maps.Notifications;
 using Irb.Core.Application.UseCases.Robots.Notifications;
 using Irb.Core.Contracts.Robots;
+using Irb.Core.Domain.Common;
 using Mediator;
 
 namespace Irb.Core.Application.UseCases.Robots.Commands.SetActiveMap;
@@ -28,6 +30,7 @@ public sealed class SetActiveMapValidator : AbstractValidator<SetActiveMapComman
 
 public sealed class SetActiveMapHandler(
     IRobotRepository repository,
+    IMapRepository mapRepository,
     ICurrentUser currentUser,
     TimeProvider timeProvider,
     IPublisher publisher)
@@ -44,6 +47,18 @@ public sealed class SetActiveMapHandler(
             throw new ConcurrencyException("Robot was modified by someone else. Reload and try again.");
         }
 
+        Irb.Core.Domain.Maps.Map? targetMap = null;
+        if (command.ActiveMapId is not null)
+        {
+            targetMap = await mapRepository.GetByIdAsync(command.ActiveMapId.Value, cancellationToken)
+                ?? throw new KeyNotFoundException($"Map '{command.ActiveMapId}' was not found.");
+
+            if (targetMap.RobotId != robot.Id)
+            {
+                throw new DomainException("The selected map belongs to a different robot.");
+            }
+        }
+
         robot.SetActiveMap(command.ActiveMapId, timeProvider.GetUtcNow(), currentUser.UserName);
 
         await repository.UpdateAsync(robot, cancellationToken);
@@ -52,6 +67,13 @@ public sealed class SetActiveMapHandler(
         await publisher.Publish(
             new RobotChangedNotification(robot.Id, RobotChangeKind.ActiveMapChanged),
             cancellationToken);
+
+        if (targetMap is not null)
+        {
+            await publisher.Publish(
+                new MapChangedNotification(targetMap.Id, robot.Id, targetMap.Version, MapChangeKind.Activated),
+                cancellationToken);
+        }
 
         var updated = await repository.GetByIdAsync(robot.Id, cancellationToken) ?? robot;
         return updated.ToResponse();

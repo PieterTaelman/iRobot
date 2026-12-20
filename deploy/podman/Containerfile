@@ -1,0 +1,29 @@
+# Multi-stage Containerfile: Angular 22 frontend + .NET 10 WebApi in one non-root container.
+
+FROM node:24-alpine AS web
+WORKDIR /web
+COPY Client-Web/package*.json ./
+RUN npm ci
+COPY Client-Web/ ./
+RUN npm run build
+
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+COPY Directory.Build.props Directory.Build.targets Directory.Packages.props global.json NuGet.config IRobot.slnx ./
+COPY Code/Libraries/ Code/Libraries/
+COPY Code/Server/Irb.ServiceDefaults/ Code/Server/Irb.ServiceDefaults/
+COPY Code/Server/Irb.WebApi/ Code/Server/Irb.WebApi/
+RUN dotnet restore Code/Server/Irb.WebApi/Irb.WebApi.csproj
+RUN dotnet publish Code/Server/Irb.WebApi/Irb.WebApi.csproj -c Release --no-restore -o /app/publish
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+WORKDIR /app
+COPY --from=build /app/publish ./
+COPY --from=web /web/dist/client-web/browser ./wwwroot
+
+ENV ASPNETCORE_URLS=http://+:8080
+ENV RobotGateway__LanPort=5180
+EXPOSE 8080 5180
+
+USER $APP_UID
+ENTRYPOINT ["dotnet", "Irb.WebApi.dll"]

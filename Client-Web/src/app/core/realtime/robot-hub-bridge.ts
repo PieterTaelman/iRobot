@@ -12,5 +12,14 @@ export const RobotHubBridge = signalStore(
   { providedIn: 'root' },
   withEventHandlers((_, hub = inject(RobotHub)) => ({
     robotChanged$: hub.robotChanged.pipe(map((event) => robotHubEvents.robotChanged(event))),
+    robotConnectionChanged$: hub.robotConnectionChanged.pipe(
+      map((event) => robotHubEvents.robotConnectionChanged(event)),
+    ),
+    robotTelemetry$: hub.robotTelemetry.pipe(map((event) => robotHubEvents.robotTelemetry(event))),
+    mapChanged$: hub.mapChanged.pipe(map((event) => robotHubEvents.mapChanged(event))),
+    runStatusChanged$: hub.runStatusChanged.pipe(map((event) => robotHubEvents.runStatusChanged(event))),
+    recordingPoints$: hub.recordingPoints.pipe(map((event) => robotHubEvents.recordingPoints(event))),
+    recordingClosed$: hub.recordingClosed.pipe(map((event) => robotHubEvents.recordingClosed(event))),
+    robotEvent$: hub.robotEvent.pipe(map((event) => robotHubEvents.robotEvent(event))),
   })),
 );

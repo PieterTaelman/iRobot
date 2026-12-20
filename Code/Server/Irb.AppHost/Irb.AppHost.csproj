@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Irb.WebApi\Irb.WebApi.csproj" />
+    <ProjectReference Include="..\Irb.RobotSimulator\Irb.RobotSimulator.csproj" />
   </ItemGroup>
 
   <ItemGroup>

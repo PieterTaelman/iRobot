@@ -14,6 +14,7 @@ import { routes } from './app.routes';
 import { API_BASE_URL } from './core/api/api-base-url';
 import { RobotHub } from './core/realtime/robot-hub';
 import { RobotHubBridge } from './core/realtime/robot-hub-bridge';
+import { RobotLinkBridge } from './core/robot-link/robot-link-bridge';
 import { IrbPreset } from './core/theme/irb-preset';
 
 export const appConfig: ApplicationConfig = {
@@ -34,8 +35,9 @@ export const appConfig: ApplicationConfig = {
     }),
     MessageService,
     provideAppInitializer(() => {
-      // Create the SignalR bridge at startup so stores always hear server pushes.
+      // Create the SignalR and RobotLink bridges at startup so stores always hear live events.
       inject(RobotHubBridge);
+      inject(RobotLinkBridge);
       void inject(RobotHub).start();
     }),
   ],

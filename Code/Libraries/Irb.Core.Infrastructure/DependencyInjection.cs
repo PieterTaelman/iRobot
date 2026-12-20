@@ -1,7 +1,9 @@
+using Irb.Core.Application.Common.Abstractions;
 using Irb.Core.Application.Repositories;
 using Irb.Core.Infrastructure.Jobs;
 using Irb.Core.Infrastructure.Persistence;
 using Irb.Core.Infrastructure.Repositories;
+using Irb.Core.Infrastructure.State;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -9,7 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Irb.Core.Infrastructure;
 
 /// <summary>
-/// Registers EF Core, repositories, database readiness check and Quartz background jobs.
+/// Registers EF Core, repositories, live robot state cache, database readiness check and Quartz background jobs.
 /// </summary>
 public static class DependencyInjection
 {
@@ -23,6 +25,10 @@ public static class DependencyInjection
             options.UseSqlServer(connectionString, sql => sql.EnableRetryOnFailure()));
 
         services.AddScoped<IRobotRepository, RobotRepository>();
+        services.AddScoped<IMapRepository, MapRepository>();
+        services.AddScoped<ICleaningRunRepository, CleaningRunRepository>();
+        services.AddScoped<IScheduleRepository, ScheduleRepository>();
+        services.AddSingleton<IRobotStateCache, InMemoryRobotStateCache>();
 
         // "ready" tag: the API only reports ready once the database answers.
         services.AddHealthChecks().AddDbContextCheck<IRobotDbContext>("database", tags: ["ready"]);

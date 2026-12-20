@@ -8,6 +8,8 @@ public interface IRobotRepository
 {
     Task<Robot?> GetByIdAsync(Guid id, CancellationToken cancellationToken);
 
+    Task<Robot?> GetByApiKeyHashAsync(string apiKeyHash, CancellationToken cancellationToken);
+
     Task<GridPage<Robot>> GetGridAsync(RobotGridRequest request, CancellationToken cancellationToken);
 
     Task<int> CountAsync(CancellationToken cancellationToken);

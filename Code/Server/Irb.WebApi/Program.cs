@@ -6,6 +6,7 @@ using Irb.Core.Application.Common.Behaviors;
 using Irb.Core.Infrastructure;
 using Irb.WebApi;
 using Irb.WebApi.ErrorHandling;
+using Irb.WebApi.Gateway;
 using Irb.WebApi.Realtime;
 using Irb.WebApi.Security;
 using Mediator;
@@ -29,6 +30,14 @@ builder.Services.AddMediator((MediatorOptions options) =>
 
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
+builder.Services.AddSingleton<RobotGateway>();
+builder.Services.AddSingleton<IRobotGateway>(sp => sp.GetRequiredService<RobotGateway>());
+
+var robotLanPort = builder.Configuration.GetValue<int?>("RobotGateway:LanPort");
+if (robotLanPort is > 0)
+{
+    builder.WebHost.ConfigureKestrel(options => options.ListenAnyIP(robotLanPort.Value));
+}
 
 builder.Services
     .AddControllers()
@@ -75,10 +84,12 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 app.UseCors();
+app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(15) });
 
 // In production the Angular build sits in wwwroot, so one container serves API and web app.
 app.UseStaticFiles();
 
+app.Map(RobotWebSocketEndpoint.Path, RobotWebSocketEndpoint.HandleAsync);
 app.MapControllers();
 app.MapHub<RobotHub>(RobotHub.Path);
 app.MapDefaultEndpoints();

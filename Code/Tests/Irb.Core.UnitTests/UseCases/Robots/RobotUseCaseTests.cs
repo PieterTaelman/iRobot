@@ -133,18 +133,21 @@ public sealed class RobotUseCaseTests
     {
         // Arrange
         var existing = RobotTestData.CreateRobot();
-        var mapId = Guid.CreateVersion7();
+        var map = Irb.Core.Domain.Maps.Map.Create(existing.Id, "Home", RobotTestData.FixedNow, "tester");
+        var mapRepo = new Mock<IMapRepository>();
+        mapRepo.Setup(x => x.GetByIdAsync(map.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(map);
         _repo.Setup(x => x.GetByIdAsync(existing.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(existing);
-        var handler = new SetActiveMapHandler(_repo.Object, _user.Object, _time, _publisher.Object);
+        var handler = new SetActiveMapHandler(_repo.Object, mapRepo.Object, _user.Object, _time, _publisher.Object);
 
         // Act
         var response = await handler.Handle(
-            new SetActiveMapCommand(existing.Id, mapId, RobotTestData.DefaultRowVersionBase64),
+            new SetActiveMapCommand(existing.Id, map.Id, RobotTestData.DefaultRowVersionBase64),
             CancellationToken.None);
 
         // Assert
-        response.ActiveMapId.ShouldBe(mapId);
+        response.ActiveMapId.ShouldBe(map.Id);
         _repo.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 

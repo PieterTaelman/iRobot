@@ -20,6 +20,15 @@ internal sealed class RobotRepository(IRobotDbContext context) : IRobotRepositor
         return row is null ? null : RobotDbMapper.ToDomain(row);
     }
 
+    public async Task<Robot?> GetByApiKeyHashAsync(string apiKeyHash, CancellationToken cancellationToken)
+    {
+        var row = await context.Robots
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.ApiKeyHash == apiKeyHash, cancellationToken);
+
+        return row is null ? null : RobotDbMapper.ToDomain(row);
+    }
+
     public async Task<GridPage<Robot>> GetGridAsync(RobotGridRequest request, CancellationToken cancellationToken)
     {
         var query = context.Robots.AsNoTracking();

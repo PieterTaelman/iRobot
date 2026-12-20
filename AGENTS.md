@@ -60,7 +60,7 @@ cd Firmware && pio test -e native && pio run -e stickcplus
 - `TreatWarningsAsErrors=true` and `NuGetAuditMode=all` are on globally.
 - All NuGet package versions live in `Directory.Packages.props` (Central Package Management).
 - Hash-based schema rebuild drops all tables and re-runs `Seed/Seed.sql` when any script in `Scripts_Core.txt` changes.
-- Connect SSMS to `127.0.0.1,14330` (not `localhost`).
+- Connect SSMS to `127.0.0.1,14331` (not `localhost`).
 - Firmware safety rule: **Safe mode only, never Full mode** (`OI::Safe = 131`). Deadman timeout 300 ms lives on the M5.
 
 ## C# conventions
