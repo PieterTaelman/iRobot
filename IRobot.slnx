@@ -29,6 +29,9 @@
   <Folder Name="/Database/">
     <!-- SSDT project: dotnet build cannot build it, so the solution skips it. Build it in Visual Studio with
          right-click > Build. Visual Studio may rewrite these lines to <Build />; keep Project="false" or CI fails. -->
-    <Project Path="Code/Database/Irb.Database/Irb.Database.sqlproj" Id="7a9d4e21-8c3b-4f10-b65a-1d2e3f4a5b6c" />
+    <Project Path="Code/Database/Irb.Database/Irb.Database.sqlproj" Id="7a9d4e21-8c3b-4f10-b65a-1d2e3f4a5b6c">
+      <Build Project="false" />
+      <Deploy Project="false" />
+    </Project>
   </Folder>
 </Solution>

@@ -1,0 +1,41 @@
+# Release pipeline — Azure DevOps pipeline "IRobot-Release".
+# Runs after every successful IRobot-Build on main and deploys it to the UGREEN NAS (Docker). It lives in the
+# StockPilot project of Azure DevOps and reuses the agent that already runs on the NAS: environment 'stockpilot-prod',
+# VM resource with tag 'nas'. See Documentation/Deployment/README.md.
+
+trigger: none
+pr: none
+
+resources:
+  pipelines:
+    - pipeline: build
+      source: IRobot-Build
+      trigger:
+        branches:
+          include: [main]
+
+stages:
+  - stage: Production
+    jobs:
+      - deployment: Nas
+        displayName: Deploy to the UGREEN NAS
+        environment:
+          name: stockpilot-prod
+          resourceType: VirtualMachine
+          tags: nas
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: build
+                  artifact: release
+                - download: build
+                  artifact: database
+                - script: |
+                    set -euo pipefail
+                    artifacts="$(Pipeline.Workspace)/build"
+                    echo "Releasing IRobot $(cat "$artifacts/release/version.txt")"
+                    bash "$artifacts/release/deploy/docker/release.sh" \
+                      --image "$artifacts/release/irobot-image.tar.gz" \
+                      --dacpac "$artifacts/database/Irb.Database.dacpac"
+                  displayName: Release on the NAS

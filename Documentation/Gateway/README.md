@@ -6,6 +6,7 @@ Two paths to the Roomba 965:
 2. **Relay** (`SignalR /hubs/robot` ↔ `Irb.WebApi` ↔ `/ws/robot`): Automatic fallback in `RobotLink` when outside the home LAN (Tailscale).
 
 - **`/ws/robot`**: Plain ASP.NET Core WebSocket endpoint (`RobotWebSocketEndpoint`). First message must be `hello` with `apiKey` (verified against `Robot.ApiKeyHash`). Auto-pushes `map.sync` when the robot reports an outdated `mapVersion`.
+- **Home network port**: `RobotGateway:LanPort` (5180 in the container image) answers only `/ws/robot`; `RobotLanPortMiddleware` returns 404 for everything else, because the app has no login. The port itself is opened by `ASPNETCORE_HTTP_PORTS`.
 - **Live cache**: `InMemoryRobotStateCache` stores latest telemetry in memory and throttles SignalR broadcasts to ≤ 5 Hz.
 - **Remote API**: `/api/v1/robots/{id}/remote/{drive,stop,dock,mapping}` and matching SignalR hub methods. Wheel speeds are clamped to `Robot.MaxDriveSpeedMmPerSec`.
 - **Direct pairing token & preferences**: Stored client-side in `/settings` (`AppSettingsStore`, `localStorage` key `irb.settings.v1`) and synced automatically into `RobotLink` via `ActiveRobotSession`.

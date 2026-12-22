@@ -1,5 +1,5 @@
 <Project Sdk="Aspire.AppHost.Sdk/13.6.5">
-  <!-- Local development orchestrator only. Production runs on the Beelink without Aspire. -->
+  <!-- Local development orchestrator only. Production runs on the NAS (Docker) without Aspire. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <RootNamespace>Irb.AppHost</RootNamespace>

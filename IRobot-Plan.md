@@ -24,11 +24,11 @@ its `Documentation/ProjectSetup/Setup_Project.md` and copy its patterns one to o
 |---|---|---|
 | 1 | **Robot hardware: M5Stack Core2 + M5 USB Module v1.2.** The Core2 (classic ESP32) cannot be a USB host itself. The module adds a **MAX3421E** USB host chip over SPI, and the Roomba's micro-USB cable plugs into its USB-A socket. The module is an M-Bus module made to stack under Core/Core2/CoreS3, so it **stacks directly on the Core2**, without jumper wires (§3.1). | ✅ decided (2026-12-22, replaces the M5StickC Plus from 2026-12-19) |
 | 2 | Project name and prefix | proposal: `IRobot`, prefix `Irb` (`Irb.Core.Domain`, …, selector prefix `irb-`) |
-| 3 | **Hosting: like StockPilot.** A Podman container on the Beelink (Ubuntu, rootless, Quadlet), the database `IRobotDatabase` on SQL Server 2022 Express in a container, the Angular app served by the API (same origin), and Tailscale for the phone outside the home. | ✅ decided |
-| 4 | **Server ↔ Core2 link.** The Core2 opens the connection itself (outgoing WebSocket to the Beelink), so no port is needed on the Core2 or on the router. On the Beelink one port is opened **on the LAN only** (e.g. `5180`, firewall: home subnet only) for `/ws/robot`, with a robot API key. The rest of the API stays at `127.0.0.1` behind Tailscale, as in StockPilot. | ✅ decided: open the port |
-| 5 | **HTTPS directly to the Core2: yes, possible.** The Core2 runs a small web server with **HTTPS + secure WebSocket (`wss://`)** (ESP-IDF `esp_https_server`, about 40–50 KB RAM per TLS connection, a one-time handshake of about 1 s, then the delay stays low). The browser only accepts it with a trusted certificate, so we make our **own small certificate authority (CA)** once: install its root certificate on the phone, and give the Core2 a certificate for its fixed IP and `irobot.local`. Then the app, loaded over https from the Beelink/Tailscale, can talk to the Core2 directly while the phone is on the home Wi-Fi, and stays installable as a PWA. Fallback without the CA: open the app over LAN http. | ✅ decided: HTTPS with own CA (details §3.3) |
+| 3 | **Hosting: like StockPilot.** A Docker Compose project on the UGREEN NAS, the database `IRobotDatabase` on SQL Server 2022 Express in a container, the Angular app served by the API (same origin), and Tailscale for the phone outside the home. | ✅ decided |
+| 4 | **Server ↔ Core2 link.** The Core2 opens the connection itself (outgoing WebSocket to the NAS), so no port is needed on the Core2 or on the router. On the NAS one port is opened **on the LAN only** (`5180`, never forwarded on the router) for `/ws/robot`, with a robot API key. The rest of the API stays at `127.0.0.1` behind Tailscale, as in StockPilot. | ✅ decided: open the port |
+| 5 | **HTTPS directly to the Core2: yes, possible.** The Core2 runs a small web server with **HTTPS + secure WebSocket (`wss://`)** (ESP-IDF `esp_https_server`, about 40–50 KB RAM per TLS connection, a one-time handshake of about 1 s, then the delay stays low). The browser only accepts it with a trusted certificate, so we make our **own small certificate authority (CA)** once: install its root certificate on the phone, and give the Core2 a certificate for its fixed IP and `irobot.local`. Then the app, loaded over https from the NAS/Tailscale, can talk to the Core2 directly while the phone is on the home Wi-Fi, and stays installable as a PWA. Fallback without the CA: open the app over LAN http. | ✅ decided: HTTPS with own CA (details §3.3) |
 | 6 | Authentication | Like StockPilot: none for now (`ICurrentUser` stub); network access is the protection (Tailscale + LAN). Direct link: pairing token. |
-| 7 | CI/CD | Like StockPilot: GitHub Actions for PRs, Azure Pipelines build + release to the Beelink. Firmware build in CI with `pio run` + `pio test -e native`. |
+| 7 | CI/CD | Like StockPilot: GitHub Actions for PRs, Azure Pipelines build + release to the NAS. Firmware build in CI with `pio run` + `pio test -e native`. |
 
 ---
 
@@ -55,7 +55,7 @@ flowchart LR
         CORE <--> WSC
         CORE <--> FS
     end
-    subgraph Server["Beelink: Irb.WebApi (container)"]
+    subgraph Server["NAS: Irb.WebApi (container)"]
         GW["RobotGateway<br/>/ws/robot (LAN port)"]
         MED["Mediator v3<br/>commands, queries, notifications"]
         HUB["SignalR /hubs/robot"]
@@ -71,7 +71,7 @@ flowchart LR
     end
     OI <-- "micro-USB cable" --> MAX
     MAX <-- "SPI over the M-Bus" --> USB
-    WSC <-- "WebSocket, outgoing from the Core2<br/>(LAN port on the Beelink)" --> GW
+    WSC <-- "WebSocket, outgoing from the Core2<br/>(LAN port on the NAS)" --> GW
     APP <-- "1. direct: drive + mapping (lowest delay)" --> WSS
     APP <-- "2. REST + SignalR: maps, runs, history<br/>(and relay remote control)" --> Server
 ```
@@ -203,7 +203,7 @@ run the same code with the same limits.
 
 ### 3.3 HTTPS on the Core2 (own certificate authority)
 
-1. Once, on the Beelink: a script `deploy/certs/make-ca.sh` creates `IRobot Home CA` (root key stays on the server,
+1. Once, on the NAS: a script `deploy/certs/make-ca.sh` creates `IRobot Home CA` (root key stays on the server,
    chmod 600).
 2. Install the root certificate on the phone. Android: Settings → Security → Encryption & credentials → Install
    a certificate → CA certificate. iPhone: install the profile, then Settings → General → About → Certificate Trust
@@ -213,7 +213,7 @@ run the same code with the same limits.
    (NVS), with the key never leaving the Core2 or the server.
 4. The Core2 serves `https://<ip>/` (a tiny status page) and `wss://<ip>/ws` (the direct link).
    - It answers CORS and Private Network Access preflights for the app's origin
-     (`https://beelink-ubuntu.<tailnet>.ts.net`).
+     (`https://irobot.<tailnet>.ts.net`).
    - Phase 3 checks on the real phone that Chrome allows an https page on the Tailscale name to open `wss://` to a
      private IP. If not, fall back to opening the app over LAN http for driving.
 
@@ -227,7 +227,7 @@ Firmware/
   src/link/Max3421Link.*    OILink over the MAX3421E (SPI pins §3.1) with the ACM class (115200 8N1, DTR on)
   src/net/WifiSetup.*       Wi-Fi credentials; on first boot an access point "IRobot-setup" with a captive page
   src/net/DirectServer.*    HTTPS + wss server (esp_https_server, own-CA certificate §3.3), one controller at a time
-  src/net/ServerLink.*      WebSocket client to ws://<beelink-lan>:5180/ws/robot with API key, reconnect with back-off
+  src/net/ServerLink.*      WebSocket client to ws://<nas-lan>:5180/ws/robot with API key, reconnect with back-off
   src/store/MapStore.*      LittleFS: active map JSON + version; NVS: Wi-Fi, API key, certificate
   src/ui/Core2Ui.*          touch screen (320 × 240): USB, Wi-Fi and server state, battery, mode, last error;
                             touch the screen = emergency stop (wheels + motors off, Passive), latched until
@@ -286,7 +286,7 @@ IRobot/
   Code/Tests/Irb.Core.UnitTests / Irb.Core.IntegrationTests
   Client-Web/                             Angular app (mobile)
   Firmware/                               M5 firmware (PlatformIO), see §3
-  deploy/podman/                          Containerfile, Quadlet files (like StockPilot)
+  deploy/docker/                          Containerfile, compose file, release scripts (like StockPilot)
   Documentation/                          living docs + Research/ decision records (incl. this plan's decisions)
 ```
 
@@ -378,7 +378,7 @@ features/
 | **4** | **Mapping**: recorder (boundary, no-go, channel, eraser, close-loop) + planner with channels + Angular wizard + Maps API/DB; app saves recorded areas on the server | Map of two rooms with a channel and a no-go zone stored on the server |
 | **5** | Server link: M5 ↔ `/ws/robot`, RobotGateway, map sync by version, SignalR telemetry, robot simulator in Aspire | Map edits on the phone reach the robot within 2 s |
 | **6** | **Cleaning runs** from the app and schedules (Quartz), live progress, history with trail and coverage | Scheduled run cleans the chosen areas and docks; the run is in the history |
-| **7** | Remote control through the server (relay), PWA polish, deployment to the Beelink (Podman), docs | Driving over Tailscale works; release pipeline deploys |
+| **7** | Remote control through the server (relay), PWA polish, deployment to the NAS (Docker), docs | Driving over Tailscale works; release pipeline deploys |
 
 ---
 

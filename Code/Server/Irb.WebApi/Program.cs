@@ -33,12 +33,6 @@ builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
 builder.Services.AddSingleton<RobotGateway>();
 builder.Services.AddSingleton<IRobotGateway>(sp => sp.GetRequiredService<RobotGateway>());
 
-var robotLanPort = builder.Configuration.GetValue<int?>("RobotGateway:LanPort");
-if (robotLanPort is > 0)
-{
-    builder.WebHost.ConfigureKestrel(options => options.ListenAnyIP(robotLanPort.Value));
-}
-
 builder.Services
     .AddControllers()
     .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
@@ -72,6 +66,9 @@ builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
     .AllowCredentials()));
 
 var app = builder.Build();
+
+// First in line, so the robot's port on the home network never serves the app, the API or the health checks.
+app.UseMiddleware<RobotLanPortMiddleware>();
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();

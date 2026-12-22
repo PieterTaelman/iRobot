@@ -21,6 +21,7 @@ For frontend-only details, also read `Client-Web/AGENTS.md`.
 | `IRobot-Plan.md` | 8-phase roadmap across firmware, server and mobile app |
 | `Documentation/README.md` | Index of living docs |
 | `Documentation/Robots/README.md` | Worked-example module (entity, use cases, DB schema, UI, job) |
+| `Documentation/Deployment/README.md` | Production on the NAS: Docker, Azure Pipelines, Tailscale |
 | `Documentation/Research/` | Dated decision records (never edited after creation) |
 
 ## Solution layout
@@ -39,6 +40,8 @@ Code/
   Tests/Irb.Core.IntegrationTests    MSTest + WebApplicationFactory + Testcontainers SQL Server
 Client-Web/                          Mobile-first Angular 22 app
 Firmware/                            PlatformIO ESP32 firmware + lib/RoombaOI + native tests
+deploy/docker/                       Containerfile, compose file and release scripts for the NAS (production)
+azure-pipelines/                     build.yml + release.yml (Azure DevOps; PR checks stay in GitHub Actions)
 ```
 
 ## Build & test commands

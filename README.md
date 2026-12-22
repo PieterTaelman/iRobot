@@ -67,6 +67,11 @@ pio test -e native
 pio run -e core2
 ```
 
+## Deployment
+
+Runs with Docker on the NAS, released by Azure Pipelines and reachable over Tailscale only:
+[Documentation/Deployment/README.md](Documentation/Deployment/README.md).
+
 ## CI
 
 GitHub Actions (`.github/workflows/ci.yml`) runs GitVersion, .NET build/unit/integration tests, Angular

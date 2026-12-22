@@ -2,7 +2,7 @@
 
 The M5Stack Core2 serves `wss://irobot.local/ws` directly to the phone on the home Wi-Fi.
 
-## 1. Create the CA (once, on the Beelink)
+## 1. Create the CA (once, on the NAS)
 
 ```bash
 ./make-ca.sh

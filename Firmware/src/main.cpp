@@ -6,7 +6,7 @@
 //     manual drive deadman, map recorder/eraser, lane mission runner with 60 mm no-go
 //     lookahead & max 12 bumps, 320x240 display.
 //   Core 0 (networkTask): Wi-Fi STA + mDNS (or IRobot-setup AP), DirectServer (wss:// or ws://
-//     single controller), ServerLink (ws://<beelink>:5180/ws/robot), 10 Hz telemetry fanout.
+//     single controller), ServerLink (ws://<nas>:5180/ws/robot), 10 Hz telemetry fanout.
 
 #include <Arduino.h>
 #include <M5Unified.h>
