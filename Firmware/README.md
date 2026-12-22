@@ -29,7 +29,7 @@ The module stacks on the Core2. Set its DIP switches so that CS and INT match th
 ## Commands
 
 ```bash
-# Run all 13 RoombaOI native unit tests
+# Run all RoombaOI native unit tests
 pio test -e native
 
 # Build firmware for M5Stack Core2
@@ -43,7 +43,15 @@ pio run -e core2 -t upload -t monitor
 
 1. Confirm Roomba 965 enumerates as CDC-ACM (`VID 0x27A6 / PID 0x0002`) in serial monitor.
 2. Confirm live packet 100 frames (~66 Hz) and battery % appear on the Core2 screen.
-3. Touch circle B → **Beep test**: hear single tone in Safe mode, robot returns to Passive.
-4. Toggle **Wi-Fi heap probe** on screen: confirm at least **120 KB free heap** with Wi-Fi STA initialized.
-5. Clear floor, touch circle B → **1 m drive test**: robot drives 1 m forward in Safe mode and stops cleanly; touch
+3. Test screen, hold circle B on **Beep test**: hear single tone in Safe mode, robot returns to Passive.
+4. With Wi-Fi connected, check the heap line on the first screen: confirm at least **120 KB heap** stays free.
+5. Clear floor, hold circle B on **Drive 1.0 m**: robot drives 1 m forward in Safe mode and stops cleanly; touch
    the screen mid-run to verify immediate emergency stop.
+6. Emergency stop while holding the app joystick: the robot must stay still. Hold circle C for one second to release;
+   it must only drive again after the joystick was let go.
+
+## Emergency stop
+
+A touch on the screen, circle A or the side power button stops the robot and latches. Until the stop is released on the
+robot (hold circle C for one second), drive, dock, mapping and run commands from the app or server are refused. A
+restart of the Core2 also clears the latch.

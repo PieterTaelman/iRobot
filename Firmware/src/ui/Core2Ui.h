@@ -14,8 +14,8 @@ enum class SpikeAction : uint8_t {
     None = 0,
     BeepTest,
     DriveOneMeter,
-    ToggleWifiProbe,
     SendReset,
+    ReleaseEStop,
 };
 
 struct UiSnapshot {
@@ -35,6 +35,7 @@ struct UiSnapshot {
     uint32_t minFreeHeapBytes = 0;
     bool wifiProbeOn = false;
     bool driveTestActive = false;
+    bool estopEngaged = false;
     std::string modeLabel;
     std::string lastStatus;
 };
@@ -42,7 +43,8 @@ struct UiSnapshot {
 /// M5Stack Core2 320x240 touch display and speaker.
 ///
 /// Emergency stop: touch the screen anywhere, touch circle A, or click the side power button.
-/// The Core2 has no mechanical A/B/C buttons, so the whole screen is the stop target. Circle B switches screens.
+/// The Core2 has no mechanical A/B/C buttons, so the whole screen is the stop target.
+/// Hold circle C for one second to release the stop. Circle B switches screens.
 class Core2Ui {
 public:
     void begin();
@@ -68,6 +70,7 @@ private:
     uint8_t selectedTest_ = 0;
     uint32_t lastDrawMs_ = 0;
     bool btnBHoldHandled_ = false;
+    bool btnCHoldHandled_ = false;
 };
 
 }  // namespace irb

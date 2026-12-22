@@ -230,7 +230,8 @@ Firmware/
   src/net/ServerLink.*      WebSocket client to ws://<beelink-lan>:5180/ws/robot with API key, reconnect with back-off
   src/store/MapStore.*      LittleFS: active map JSON + version; NVS: Wi-Fi, API key, certificate
   src/ui/Core2Ui.*          touch screen (320 × 240): USB, Wi-Fi and server state, battery, mode, last error;
-                            touch the screen = emergency stop (wheels + motors off, Passive), circle B = next screen;
+                            touch the screen = emergency stop (wheels + motors off, Passive), latched until
+                            circle C is held for 1 s; circle B = next screen;
                             buzzer beeps on errors
   test/                     native tests (existing 13 + recorder/channel/protocol)
 ```

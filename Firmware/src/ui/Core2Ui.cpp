@@ -9,7 +9,7 @@ namespace irb {
 namespace {
 
 constexpr uint8_t kScreenCount = 3;
-constexpr uint8_t kTestCount = 4;
+constexpr uint8_t kTestCount = 3;
 constexpr uint32_t kMinHeapTargetBytes = 120u * 1024u;
 constexpr int32_t kLineLeft = 4;
 constexpr int32_t kLineTop = 6;
@@ -20,8 +20,7 @@ const char* testName(uint8_t index) {
     switch (index) {
         case 0: return "Beep test (Safe)";
         case 1: return "Drive 1.0 m (Safe)";
-        case 2: return "Toggle Wi-Fi heap";
-        case 3: return "OI Reset (7)";
+        case 2: return "OI Reset (7)";
         default: return "?";
     }
 }
@@ -30,8 +29,7 @@ SpikeAction testAction(uint8_t index) {
     switch (index) {
         case 0: return SpikeAction::BeepTest;
         case 1: return SpikeAction::DriveOneMeter;
-        case 2: return SpikeAction::ToggleWifiProbe;
-        case 3: return SpikeAction::SendReset;
+        case 2: return SpikeAction::SendReset;
         default: return SpikeAction::None;
     }
 }
@@ -64,6 +62,16 @@ void Core2Ui::pollButtons(bool& emergencyStopRequested, SpikeAction& actionReque
         if (touch.wasPressed() && touch.y < M5.Display.height()) {
             emergencyStopRequested = true;
         }
+    }
+
+    if (M5.BtnC.pressedFor(1000)) {
+        if (!btnCHoldHandled_) {
+            btnCHoldHandled_ = true;
+            actionRequested = SpikeAction::ReleaseEStop;
+            return;
+        }
+    } else {
+        btnCHoldHandled_ = false;
     }
 
     // Screen 2 (Spike Tests): hold B to run selected test; short click cycles test / switches screens.
@@ -179,7 +187,7 @@ void Core2Ui::render(const UiSnapshot& snap) {
         drawLine(6, TFT_CYAN, "%s", snap.lastStatus.c_str());
     }
 
-    drawLine(8, TFT_RED, "TOUCH SCREEN = STOP");
+    drawLine(8, TFT_RED, snap.estopEngaged ? "STOPPED - hold C to release" : "TOUCH SCREEN = STOP");
     drawLine(9, TFT_LIGHTGREY, screen_ == 2 ? "B: next   hold B: run" : "B: next screen");
 }
 
