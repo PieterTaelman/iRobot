@@ -1,29 +1,140 @@
 <p-toast position="top-center" />
 
-<header
-  class="sticky top-0 z-10 flex h-[var(--irb-topbar-height)] items-center justify-between border-b border-irb-border bg-irb-panel px-4"
->
-  <a routerLink="/robots" class="font-display text-lg font-bold tracking-tight text-irb-text no-underline">IRobot</a>
-  <span class="irb-chip" [class.is-ok]="isOnline()">
-    {{ connectionLabel() }}
-  </span>
-</header>
-
-<main class="min-h-[calc(100vh-var(--irb-topbar-height))]">
-  <router-outlet />
-</main>
-
-<nav
-  aria-label="Primary navigation"
-  class="fixed inset-x-0 bottom-0 z-20 flex h-[calc(var(--irb-tabbar-height)+env(safe-area-inset-bottom))] items-stretch border-t border-irb-border bg-irb-panel pb-[env(safe-area-inset-bottom)]"
->
-  @for (tab of tabs; track tab.route) {
-    <a
-      [routerLink]="tab.route"
-      routerLinkActive="text-irb-accent font-semibold bg-irb-accent-soft"
-      class="irb-touch flex flex-1 items-center justify-center text-xs font-medium text-irb-muted no-underline"
-    >
-      {{ tab.label }}
+@if (isFullscreen()) {
+  <main class="h-dvh w-full overflow-hidden">
+    <router-outlet />
+  </main>
+} @else {
+  <header
+    class="sticky top-0 z-20 flex h-[var(--irb-topbar-height)] items-center justify-between gap-2 bg-irb-bg/92 px-3 backdrop-blur-md"
+  >
+    <a routerLink="/settings" aria-label="Settings" class="irb-icon-btn h-11 w-11 min-w-11 min-h-11 rounded-2xl">
+      <svg aria-hidden="true" viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M4 7h16M4 12h10M4 17h16" />
+      </svg>
     </a>
-  }
-</nav>
+
+    <button
+      type="button"
+      class="irb-touch flex min-w-0 cursor-pointer items-center gap-1.5 rounded-full bg-irb-panel px-4 py-2 text-base font-bold text-irb-text shadow-sm border-0"
+      (click)="switcherOpen.set(true)"
+    >
+      <span class="truncate font-display">{{ activeRobotName() }}</span>
+      <svg aria-hidden="true" viewBox="0 0 16 16" class="h-3.5 w-3.5 shrink-0 text-irb-muted" fill="currentColor">
+        <path d="M4 6l4 4 4-4H4z" />
+      </svg>
+    </button>
+
+    <div class="flex items-center gap-1.5">
+      @if (batteryPercent() !== null) {
+        <span class="irb-chip" [class.is-ok]="(batteryPercent() ?? 0) >= 30">{{ batteryPercent() }}%</span>
+      }
+      <span class="irb-chip" [class.is-ok]="isOnline()">
+        <span class="h-1.5 w-1.5 rounded-full" [class.bg-irb-ok]="isOnline()" [class.bg-slate-400]="!isOnline()"></span>
+        {{ connectionLabel() }}
+      </span>
+    </div>
+  </header>
+
+  <main
+    class="min-h-[calc(100dvh-var(--irb-topbar-height))] pb-[calc(var(--irb-tabbar-height)+env(safe-area-inset-bottom))]"
+  >
+    <router-outlet />
+  </main>
+
+  <nav
+    aria-label="Primary navigation"
+    class="fixed inset-x-0 bottom-0 z-30 flex h-[calc(var(--irb-tabbar-height)+env(safe-area-inset-bottom))] items-stretch border-t border-irb-border bg-irb-panel/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md"
+  >
+    @for (tab of tabs; track tab.route) {
+      <a
+        [routerLink]="tab.route"
+        routerLinkActive="!text-irb-accent"
+        class="irb-touch flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-semibold text-irb-muted no-underline transition-colors"
+      >
+        @switch (tab.id) {
+          @case ('home') {
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              class="h-5 w-5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z"
+              />
+            </svg>
+          }
+          @case ('remote') {
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              class="h-5 w-5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <rect x="2" y="6" width="20" height="12" rx="6" />
+              <path stroke-linecap="round" d="M7 12h4M9 10v4" />
+              <circle cx="15.5" cy="11" r="1" fill="currentColor" stroke="none" />
+              <circle cx="17.5" cy="13" r="1" fill="currentColor" stroke="none" />
+            </svg>
+          }
+          @case ('maps') {
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              class="h-5 w-5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M9 18l-6 3V6l6-3 6 3 6-3v15l-6 3-6-3zM9 3v15M15 6v15"
+              />
+            </svg>
+          }
+          @case ('history') {
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              class="h-5 w-5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <circle cx="12" cy="12" r="9" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 7v5l3 2" />
+            </svg>
+          }
+          @case ('settings') {
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              class="h-5 w-5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <circle cx="12" cy="12" r="3" />
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
+              />
+            </svg>
+          }
+        }
+        <span>{{ tab.label }}</span>
+      </a>
+    }
+  </nav>
+}
+
+<irb-robot-switcher-sheet [open]="switcherOpen()" (closed)="switcherOpen.set(false)" />

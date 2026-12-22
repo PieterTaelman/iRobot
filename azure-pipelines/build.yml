@@ -1,0 +1,102 @@
+# Build pipeline — Azure DevOps pipeline "IRobot-Build" in project IRobot-Project.
+# Every push to main: tests, the container image (API + Angular) and the dacpac. The release pipeline (release.yml)
+# picks up the artifacts and deploys them to the UGREEN NAS. PR checks stay in GitHub Actions (.github/workflows/ci.yml).
+# See Documentation/Deployment/README.md.
+
+trigger:
+  branches:
+    include: [main]
+  paths:
+    exclude: ['Documentation/**', 'Firmware/**', '**/*.md']
+
+pr: none
+
+variables:
+  imageName: localhost/irobot
+
+stages:
+  - stage: Build
+    jobs:
+      - job: Version
+        displayName: Version (GitVersion)
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+            fetchDepth: 0 # GitVersion needs the full history
+          - task: UseDotNet@2
+            inputs:
+              packageType: sdk
+              useGlobalJson: true
+          - script: |
+              set -euo pipefail
+              dotnet tool install --global GitVersion.Tool --version '6.*'
+              semver="$("$HOME/.dotnet/tools/dotnet-gitversion" /showvariable SemVer)"
+              echo "Version: $semver"
+              echo "##vso[task.setvariable variable=semVer;isOutput=true]$semver"
+              echo "##vso[build.updatebuildnumber]$semver"
+            name: gitversion
+            displayName: Work out the version
+
+      - job: Tests
+        displayName: Backend tests
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - task: UseDotNet@2
+            inputs:
+              packageType: sdk
+              useGlobalJson: true
+          - script: dotnet restore IRobot.slnx
+            displayName: Restore
+          - script: dotnet build IRobot.slnx --no-restore -c Release
+            displayName: Build (warnings are errors)
+          - script: dotnet test --project Code/Tests/Irb.Core.UnitTests/Irb.Core.UnitTests.csproj --no-build -c Release
+            displayName: Unit tests
+          # Testcontainers starts a real SQL Server; the hosted Ubuntu agent has Docker.
+          - script: dotnet test --project Code/Tests/Irb.Core.IntegrationTests/Irb.Core.IntegrationTests.csproj --no-build -c Release
+            displayName: Integration tests
+
+      - job: Image
+        displayName: Container image
+        dependsOn: Version
+        variables:
+          semVer: $[ dependencies.Version.outputs['gitversion.semVer'] ]
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - script: |
+              set -euo pipefail
+              docker build -f deploy/docker/Containerfile --build-arg VERSION="$(semVer)" \
+                -t "$(imageName):$(semVer)" -t "$(imageName):latest" .
+              # Both tags go into the archive, so 'docker load' on the NAS also moves 'latest'.
+              docker save "$(imageName):$(semVer)" "$(imageName):latest" \
+                | gzip > "$(Build.ArtifactStagingDirectory)/irobot-image.tar.gz"
+            displayName: Build and save the image
+          - script: |
+              set -euo pipefail
+              out="$(Build.ArtifactStagingDirectory)"
+              # Same folder layout as the repo, so deploy-database.sh finds Seed.sql at ../../Code/Database/...
+              mkdir -p "$out/deploy" "$out/Code/Database/Irb.Database/Seed"
+              cp -r deploy/docker "$out/deploy/"
+              cp Code/Database/Irb.Database/Seed/Seed.sql "$out/Code/Database/Irb.Database/Seed/"
+              echo "$(semVer)" > "$out/version.txt"
+            displayName: Add the deploy scripts
+          - publish: $(Build.ArtifactStagingDirectory)
+            artifact: release
+            displayName: Publish artifact 'release'
+
+      - job: Database
+        displayName: Database (dacpac)
+        # The classic SSDT project only builds with Visual Studio's MSBuild, which the hosted Windows agent has.
+        pool:
+          vmImage: windows-latest
+        steps:
+          - task: VSBuild@1
+            displayName: Build Irb.Database
+            inputs:
+              solution: Code/Database/Irb.Database/Irb.Database.sqlproj
+              configuration: Release
+          - publish: Code/Database/Irb.Database/bin/Release/Irb.Database.dacpac
+            artifact: database
+            displayName: Publish artifact 'database'

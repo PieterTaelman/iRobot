@@ -55,6 +55,12 @@ public sealed class SqlServerContainer
     public static async Task ResetAsync(CancellationToken cancellationToken)
     {
         const string script = """
+            DELETE FROM [dbo].[Schedule];
+            DELETE FROM [dbo].[CleaningRun];
+            DELETE FROM [dbo].[Channel];
+            DELETE FROM [dbo].[NoGoZone];
+            DELETE FROM [dbo].[WorkArea];
+            DELETE FROM [dbo].[Map];
             DELETE FROM [dbo].[Robot];
             """;
 

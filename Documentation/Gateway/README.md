@@ -1,0 +1,14 @@
+# Robot Gateway & Live Relay (Phases 3, 5 & 7)
+
+Two paths to the Roomba 965:
+
+1. **Direct** (`wss://<directHost>/ws`): Lowest-latency path on home Wi-Fi using the private CA in `deploy/certs/`. Single active controller enforced on the M5Stack Core2.
+2. **Relay** (`SignalR /hubs/robot` ↔ `Irb.WebApi` ↔ `/ws/robot`): Automatic fallback in `RobotLink` when outside the home LAN (Tailscale).
+
+- **`/ws/robot`**: Plain ASP.NET Core WebSocket endpoint (`RobotWebSocketEndpoint`). First message must be `hello` with `apiKey` (verified against `Robot.ApiKeyHash`). Auto-pushes `map.sync` when the robot reports an outdated `mapVersion`.
+- **Home network port**: `RobotGateway:LanPort` (5180 in the container image) answers only `/ws/robot`; `RobotLanPortMiddleware` returns 404 for everything else, because the app has no login. The port itself is opened by `ASPNETCORE_HTTP_PORTS`.
+- **Live cache**: `InMemoryRobotStateCache` stores latest telemetry in memory and throttles SignalR broadcasts to ≤ 5 Hz.
+- **Remote API**: `/api/v1/robots/{id}/remote/{drive,stop,dock,mapping}` and matching SignalR hub methods. Wheel speeds are clamped to `Robot.MaxDriveSpeedMmPerSec`.
+- **Direct pairing token & preferences**: Stored client-side in `/settings` (`AppSettingsStore`, `localStorage` key `irb.settings.v1`) and synced automatically into `RobotLink` via `ActiveRobotSession`.
+- **Manual controller**: Full-screen dual single-axis proportional joysticks (`DualJoystick`: left vertical Front/Back controls speed, right horizontal Left/Right steers with zero-turn spin when centered; keyboard `WASD`/Arrows/`Space`).
+- **Simulator**: `Code/Server/Irb.RobotSimulator` (opt-in in `AppHost.cs` via `RobotSimulator:Enabled=true`). Reads from the `RobotSimulator` configuration section (`appsettings.json`, `appsettings.{Environment}.json`, user-secrets, or `RobotSimulator__*` environment variables).

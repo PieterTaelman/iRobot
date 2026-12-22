@@ -16,6 +16,10 @@ public static class JobScheduling
         ScheduledJob.For<RobotStatusAuditJob>(
             "0 0 * * * ?",
             CronTriggerMisfireInstruction.DoNothing),
+        // Every minute in Belgian time: start due weekly cleaning schedules.
+        ScheduledJob.For<StartScheduledRunsJob>(
+            "0 * * * * ?",
+            CronTriggerMisfireInstruction.DoNothing),
     ];
 
     public static IServiceCollection AddScheduledJobs(this IServiceCollection services, string connectionString)

@@ -11,7 +11,7 @@ For frontend-only details, also read `Client-Web/AGENTS.md`.
 - **Frontend (`Client-Web/`)**: Angular 22, standalone + OnPush, zoneless + Signals, NgRx SignalStore + Events
   (`withEventHandlers`), Optimus UI (`@openng/optimus-ui`) + Tailwind CSS 4, SignalR, Vitest, Playwright, ESLint 9,
   Prettier.
-- **Firmware (`Firmware/`)**: PlatformIO, M5StickC Plus (ESP32-PICO-D4) + M5 USB Module v1.2 (MAX3421E SPI USB host,
+- **Firmware (`Firmware/`)**: PlatformIO, M5Stack Core2 v1.3 (ESP32, 8 MB PSRAM, 16 MB flash) + M5 USB Module v1.2 (MAX3421E SPI USB host,
   CDC-ACM), shared C++17 `RoombaOI` library (`Firmware/lib/RoombaOI`) tested natively with `pio test -e native`.
 
 ## Reference documentation
@@ -21,6 +21,7 @@ For frontend-only details, also read `Client-Web/AGENTS.md`.
 | `IRobot-Plan.md` | 8-phase roadmap across firmware, server and mobile app |
 | `Documentation/README.md` | Index of living docs |
 | `Documentation/Robots/README.md` | Worked-example module (entity, use cases, DB schema, UI, job) |
+| `Documentation/Deployment/README.md` | Production on the NAS: Docker, Azure Pipelines, Tailscale |
 | `Documentation/Research/` | Dated decision records (never edited after creation) |
 
 ## Solution layout
@@ -39,6 +40,8 @@ Code/
   Tests/Irb.Core.IntegrationTests    MSTest + WebApplicationFactory + Testcontainers SQL Server
 Client-Web/                          Mobile-first Angular 22 app
 Firmware/                            PlatformIO ESP32 firmware + lib/RoombaOI + native tests
+deploy/docker/                       Containerfile, compose file and release scripts for the NAS (production)
+azure-pipelines/                     build.yml + release.yml (Azure DevOps; PR checks stay in GitHub Actions)
 ```
 
 ## Build & test commands
@@ -49,7 +52,7 @@ dotnet build IRobot.slnx -c Release --no-restore
 dotnet test --project Code/Tests/Irb.Core.UnitTests/Irb.Core.UnitTests.csproj
 dotnet test --project Code/Tests/Irb.Core.IntegrationTests/Irb.Core.IntegrationTests.csproj
 cd Client-Web && npm run lint && npm run format:check && npm test && npm run build
-cd Firmware && pio test -e native && pio run -e stickcplus
+cd Firmware && pio test -e native && pio run -e core2
 ```
 
 ## Gotchas
@@ -60,7 +63,7 @@ cd Firmware && pio test -e native && pio run -e stickcplus
 - `TreatWarningsAsErrors=true` and `NuGetAuditMode=all` are on globally.
 - All NuGet package versions live in `Directory.Packages.props` (Central Package Management).
 - Hash-based schema rebuild drops all tables and re-runs `Seed/Seed.sql` when any script in `Scripts_Core.txt` changes.
-- Connect SSMS to `127.0.0.1,14330` (not `localhost`).
+- Connect SSMS to `127.0.0.1,14331` (not `localhost`).
 - Firmware safety rule: **Safe mode only, never Full mode** (`OI::Safe = 131`). Deadman timeout 300 ms lives on the M5.
 
 ## C# conventions

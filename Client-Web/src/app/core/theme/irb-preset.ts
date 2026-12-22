@@ -38,21 +38,21 @@ const schemeTokens = {
 
 export const IrbPreset = definePreset(Aura, {
   primitive: {
-    borderRadius: { none: '0', xs: '4px', sm: '8px', md: '12px', lg: '14px', xl: '18px' },
+    borderRadius: { none: '0', xs: '4px', sm: '8px', md: '12px', lg: '16px', xl: '20px' },
   },
   semantic: {
     primary: {
-      50: '#f2f5fe',
-      100: '#e7ecfd',
-      200: '#c9d4fa',
-      300: '#9cb0f2',
-      400: '#6e8be8',
-      500: '#4a6be0',
-      600: '#2b50d8',
-      700: '#1e3ba8',
-      800: '#183088',
-      900: '#13266b',
-      950: '#0c1847',
+      50: '#fff6f1',
+      100: '#ffeadf',
+      200: '#ffd2bd',
+      300: '#ffb28e',
+      400: '#f88b55',
+      500: '#f16622',
+      600: '#d95314',
+      700: '#b5410e',
+      800: '#8f330d',
+      900: '#6e270a',
+      950: '#4a1805',
     },
     focusRing: { width: '2px', style: 'solid', color: 'var(--irb-accent)', offset: '2px' },
     colorScheme: {

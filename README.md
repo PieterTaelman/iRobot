@@ -1,6 +1,6 @@
 # IRobot
 
-Custom control for a Roomba 965: M5StickC Plus + M5 USB Module v1.2 firmware (PlatformIO), a .NET 10 home server
+Custom control for a Roomba 965: M5Stack Core2 + M5 USB Module v1.2 firmware (PlatformIO), a .NET 10 home server
 (Clean Architecture, Mediator v3, SQL Server SSDT, Aspire 13.6) and a mobile-first Angular 22 app (NgRx SignalStore +
 Events, Optimus UI, Tailwind 4, SignalR).
 
@@ -37,7 +37,7 @@ for living architecture docs and decision records.
 |---|---|
 | Angular app | http://localhost:3000 |
 | Web API + Scalar docs | https://localhost:7101 / https://localhost:7101/scalar |
-| SQL Server (SSMS: use IP, not `localhost`) | `127.0.0.1,14330` |
+| SQL Server (SSMS: use IP, not `localhost`) | `127.0.0.1,14331` |
 | Mailpit & dbx | Links shown in the Aspire dashboard |
 
 ### Database rebuild & seed
@@ -64,10 +64,15 @@ npm run build
 # Firmware (PlatformIO)
 cd Firmware
 pio test -e native
-pio run -e stickcplus
+pio run -e core2
 ```
+
+## Deployment
+
+Runs with Docker on the NAS, released by Azure Pipelines and reachable over Tailscale only:
+[Documentation/Deployment/README.md](Documentation/Deployment/README.md).
 
 ## CI
 
 GitHub Actions (`.github/workflows/ci.yml`) runs GitVersion, .NET build/unit/integration tests, Angular
-lint/format/test/build, and PlatformIO firmware tests (`pio test -e native` + `pio run -e stickcplus`).
+lint/format/test/build, and PlatformIO firmware tests (`pio test -e native` + `pio run -e core2`).

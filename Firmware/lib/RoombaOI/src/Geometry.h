@@ -85,3 +85,82 @@ inline std::vector<Point> simplify(const std::vector<Point>& pts, double tol) {
         if (keep[i]) out.push_back(pts[i]);
     return out;
 }
+
+inline double polygonAreaMm2(const Poly& poly) {
+    if (poly.size() < 3) return 0;
+    double sum = 0;
+    for (size_t i = 0; i < poly.size(); ++i) {
+        const Point& a = poly[i];
+        const Point& b = poly[(i + 1) % poly.size()];
+        sum += a.x * b.y - b.x * a.y;
+    }
+    return std::fabs(sum) / 2.0;
+}
+
+inline double cross2d(Point o, Point a, Point b) {
+    return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+}
+
+inline bool onSegment2d(Point a, Point b, Point p) {
+    constexpr double eps = 1e-9;
+    return p.x <= std::fmax(a.x, b.x) + eps && p.x >= std::fmin(a.x, b.x) - eps &&
+           p.y <= std::fmax(a.y, b.y) + eps && p.y >= std::fmin(a.y, b.y) - eps;
+}
+
+inline bool segmentsIntersect(Point a, Point b, Point c, Point d) {
+    constexpr double eps = 1e-9;
+    const double d1 = cross2d(c, d, a);
+    const double d2 = cross2d(c, d, b);
+    const double d3 = cross2d(a, b, c);
+    const double d4 = cross2d(a, b, d);
+    if (((d1 > eps && d2 < -eps) || (d1 < -eps && d2 > eps)) &&
+        ((d3 > eps && d4 < -eps) || (d3 < -eps && d4 > eps)))
+        return true;
+    if (std::fabs(d1) <= eps && onSegment2d(c, d, a)) return true;
+    if (std::fabs(d2) <= eps && onSegment2d(c, d, b)) return true;
+    if (std::fabs(d3) <= eps && onSegment2d(a, b, c)) return true;
+    return std::fabs(d4) <= eps && onSegment2d(a, b, d);
+}
+
+inline bool isSelfIntersecting(const Poly& poly) {
+    const size_t n = poly.size();
+    if (n < 4) return false;
+    for (size_t i = 0; i < n; ++i) {
+        const Point& a1 = poly[i];
+        const Point& a2 = poly[(i + 1) % n];
+        for (size_t j = i + 1; j < n; ++j) {
+            if (j == i + 1 || (i == 0 && j == n - 1)) continue;
+            if (segmentsIntersect(a1, a2, poly[j], poly[(j + 1) % n])) return true;
+        }
+    }
+    return false;
+}
+
+inline double distToPolyline(const std::vector<Point>& line, Point p) {
+    if (line.empty()) return 1e18;
+    if (line.size() == 1) return dist(p, line[0]);
+    double best = 1e18;
+    for (size_t i = 1; i < line.size(); ++i)
+        best = std::fmin(best, distToSegment(p, line[i - 1], line[i]));
+    return best;
+}
+
+inline double distToPolygon(const Poly& poly, Point p) {
+    if (poly.empty()) return 1e18;
+    if (poly.size() >= 3 && pointInPolygon(poly, p)) return 0;
+    return distToPolygonEdge(poly, p);
+}
+
+inline bool polygonsOverlap(const Poly& a, const Poly& b) {
+    if (a.size() < 3 || b.size() < 3) return false;
+    for (const Point& p : a)
+        if (pointInPolygon(b, p)) return true;
+    for (const Point& p : b)
+        if (pointInPolygon(a, p)) return true;
+    for (size_t i = 0; i < a.size(); ++i) {
+        for (size_t j = 0; j < b.size(); ++j) {
+            if (segmentsIntersect(a[i], a[(i + 1) % a.size()], b[j], b[(j + 1) % b.size()])) return true;
+        }
+    }
+    return false;
+}

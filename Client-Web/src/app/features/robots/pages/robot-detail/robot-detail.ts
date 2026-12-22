@@ -1,7 +1,19 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, untracked } from '@angular/core';
+import { Clipboard } from '@angular/cdk/clipboard';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  computed,
+  effect,
+  inject,
+  input,
+  signal,
+  untracked,
+} from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { injectDispatch } from '@ngrx/signals/events';
+import { MessageService } from '@openng/optimus-ui/api';
 import { ButtonModule } from '@openng/optimus-ui/button';
 import { InputNumberModule } from '@openng/optimus-ui/inputnumber';
 import { InputTextModule } from '@openng/optimus-ui/inputtext';
@@ -20,8 +32,13 @@ export class RobotDetail {
   protected readonly store = inject(RobotsStore);
   private readonly dispatch = injectDispatch(robotsPageEvents);
   private readonly router = inject(Router);
+  private readonly clipboard = inject(Clipboard);
+  private readonly messages = inject(MessageService);
+  private readonly destroyRef = inject(DestroyRef);
 
   protected readonly isNew = computed(() => !this.id());
+  protected readonly copiedField = signal<'apiKey' | 'robotId' | null>(null);
+  private copiedResetTimer: ReturnType<typeof setTimeout> | null = null;
 
   protected readonly form = inject(FormBuilder).nonNullable.group({
     name: ['', [Validators.required, Validators.maxLength(100)]],
@@ -31,6 +48,12 @@ export class RobotDetail {
   });
 
   constructor() {
+    this.destroyRef.onDestroy(() => {
+      if (this.copiedResetTimer !== null) {
+        clearTimeout(this.copiedResetTimer);
+      }
+    });
+
     effect(() => {
       const robotId = this.id();
       untracked(() => {
@@ -114,7 +137,39 @@ export class RobotDetail {
     }
   }
 
+  protected async copyToClipboard(value: string, field: 'apiKey' | 'robotId', label: string): Promise<void> {
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(value);
+        copied = true;
+      } else {
+        copied = this.clipboard.copy(value);
+      }
+    } catch {
+      copied = this.clipboard.copy(value);
+    }
+
+    if (copied) {
+      this.copiedField.set(field);
+      if (this.copiedResetTimer !== null) {
+        clearTimeout(this.copiedResetTimer);
+      }
+
+      this.copiedResetTimer = setTimeout(() => {
+        this.copiedField.set(null);
+      }, 2000);
+      this.messages.add({ severity: 'success', summary: `${label} copied`, life: 2000 });
+    } else {
+      this.messages.add({ severity: 'error', summary: `Could not copy ${label}`, life: 3000 });
+    }
+  }
+
   protected dismissApiKey(): void {
+    if (this.copiedField() === 'apiKey') {
+      this.copiedField.set(null);
+    }
+
     this.dispatch.apiKeyDismissed();
   }
 }

@@ -1,0 +1,129 @@
+export type LinkMode = 'direct' | 'relay' | 'offline';
+
+export interface GeoPoint {
+  x: number;
+  y: number;
+}
+
+/**
+ * Accepts point arrays encoded either as `{ x, y }` objects (SignalR / PointDto)
+ * or `[x, y]` tuples (direct M5 WebSocket) and drops entries with non-finite coordinates.
+ */
+export function normalizeGeoPoints(raw: unknown): GeoPoint[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+
+  const points: GeoPoint[] = [];
+  for (const entry of raw) {
+    if (Array.isArray(entry) && entry.length >= 2) {
+      const x = Number(entry[0]);
+      const y = Number(entry[1]);
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        points.push({ x, y });
+      }
+      continue;
+    }
+
+    if (entry && typeof entry === 'object' && 'x' in entry && 'y' in entry) {
+      const obj = entry as { x: unknown; y: unknown };
+      const x = Number(obj.x);
+      const y = Number(obj.y);
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        points.push({ x, y });
+      }
+    }
+  }
+
+  return points;
+}
+
+export interface LiveRunState {
+  runId: string | null;
+  state: string;
+  index: number;
+  total: number;
+  bumps: number;
+  distanceMm: number;
+  coveragePercent: number;
+}
+
+export interface LiveRecordingState {
+  kind: string;
+  pointCount: number;
+  closable: boolean;
+}
+
+export interface RobotTelemetry {
+  x: number;
+  y: number;
+  theta: number;
+  leftWheel: number;
+  rightWheel: number;
+  batteryPercent: number;
+  oiMode: string;
+  bump: number;
+  cliff: number;
+  wheelDrop: number;
+  run: LiveRunState | null;
+  recording: LiveRecordingState | null;
+  timestamp: string;
+}
+
+export interface RobotConnectionEvent {
+  robotId: string;
+  connected: boolean;
+  firmwareVersion?: string | null;
+  mapVersion?: number | null;
+  timestamp: string;
+}
+
+export interface RobotTelemetryEvent {
+  robotId: string;
+  telemetry: RobotTelemetry;
+}
+
+export interface MapChangedEvent {
+  mapId: string;
+  robotId: string;
+  version: number;
+  kind: string;
+}
+
+export interface RunStatusChangedEvent {
+  runId: string;
+  robotId: string;
+  status: string;
+  distanceMm: number;
+  bumps: number;
+  coveragePercent: number;
+  abortReason?: string | null;
+}
+
+export interface RecordingPointsEvent {
+  robotId: string;
+  from: number;
+  pts: GeoPoint[];
+}
+
+export interface RecordingClosedEvent {
+  robotId: string;
+  kind: string;
+  poly: GeoPoint[];
+}
+
+export interface RobotLogEvent {
+  robotId: string;
+  level: string;
+  msg: string;
+}
+
+export interface RobotStatus {
+  robotId: string;
+  connected: boolean;
+  firmwareVersion: string | null;
+  mapVersion: number | null;
+  connectedAt: string | null;
+  lastTelemetryAt: string | null;
+  telemetry: RobotTelemetry | null;
+}

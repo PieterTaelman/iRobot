@@ -1,3 +1,9 @@
 # Table scripts in dependency order (parents before children), relative to Irb.Database/.
 dbo/Tables/Robot.sql
+dbo/Tables/Map.sql
+dbo/Tables/WorkArea.sql
+dbo/Tables/NoGoZone.sql
+dbo/Tables/Channel.sql
+dbo/Tables/CleaningRun.sql
+dbo/Tables/Schedule.sql
 dbo/Tables/Quartz.sql

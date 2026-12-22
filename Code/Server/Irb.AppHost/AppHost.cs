@@ -11,7 +11,7 @@ const string DatabaseName = "IRobotDatabase";
 // Set once with: dotnet user-secrets set "Parameters:sql-password" "<strong password>" --project Code/Server/Irb.AppHost
 var sqlPassword = builder.AddParameter("sql-password", secret: true);
 
-var sql = builder.AddSqlServer("sql", password: sqlPassword, port: 14330)
+var sql = builder.AddSqlServer("sql", password: sqlPassword, port: 14331)
     .WithDataVolume()
     .WithLifetime(ContainerLifetime.Persistent)
     .WithDbx();
@@ -73,5 +73,20 @@ builder.AddJavaScriptApp("client-web", "../../../Client-Web", runScriptName: "st
     .WithHttpHealthCheck("/")
     .WithReference(api)
     .WaitForStart(api);
+
+// Opt-in robot simulator for developing without physical hardware.
+// Enable via: "RobotSimulator:Enabled": true and "RobotSimulator:ApiKey": "irb_..." in user-secrets/appsettings.
+if (builder.Configuration["RobotSimulator:Enabled"] is "true" or "True")
+{
+    var simApiKey = builder.Configuration["RobotSimulator:ApiKey"] ?? string.Empty;
+    var simRobotId = builder.Configuration["RobotSimulator:RobotId"] ?? "0192b100-0000-7000-8000-000000000001";
+    var simWsUrl = builder.Configuration["RobotSimulator:ServerWsUrl"] ?? "wss://localhost:7101/ws/robot";
+
+    builder.AddProject<Projects.Irb_RobotSimulator>("robot-simulator")
+        .WithEnvironment("RobotSimulator__ServerWsUrl", simWsUrl)
+        .WithEnvironment("RobotSimulator__RobotId", simRobotId)
+        .WithEnvironment("RobotSimulator__ApiKey", simApiKey)
+        .WaitFor(api);
+}
 
 await builder.Build().RunAsync();

@@ -7,27 +7,26 @@
 #include "M5_Max3421E_Usb.h"
 
 #ifndef IRB_USB_SCK
-#define IRB_USB_SCK 26
+#define IRB_USB_SCK 18
 #endif
 #ifndef IRB_USB_MOSI
-#define IRB_USB_MOSI 32
+#define IRB_USB_MOSI 23
 #endif
 #ifndef IRB_USB_MISO
-#define IRB_USB_MISO 36
-#endif
-#ifndef IRB_USB_MISO_SHARED_PIN
-#define IRB_USB_MISO_SHARED_PIN 25
+#define IRB_USB_MISO 38
 #endif
 #ifndef IRB_USB_CS
-#define IRB_USB_CS 0
+#define IRB_USB_CS 19
 #endif
 #ifndef IRB_USB_INT
-#define IRB_USB_INT 33
+#define IRB_USB_INT 35
 #endif
 
 namespace {
 
-// MAX3421E on SPI with M5StickC Plus wiring (IRobot-Plan.md section 3.1).
+constexpr uint32_t kMax3421ClockHz = 26000000;  // MAX3421E maximum
+
+// MAX3421E on the Core2 M-Bus SPI pins (IRobot-Plan.md section 3.1).
 M5_USBH_Host g_usbHost(&SPI, IRB_USB_SCK, IRB_USB_MOSI, IRB_USB_MISO, IRB_USB_CS, IRB_USB_INT);
 Adafruit_USBH_CDC g_serialHost;
 
@@ -48,6 +47,19 @@ void usbHostTask(void*) {
 
 // TinyUSB Host callbacks (C linkage expected by M5-Max3421E-USBShield).
 extern "C" {
+
+// Replaces the library's chip-select function (linked with -Wl,--wrap in platformio.ini).
+// The library releases the SPI bus before it deselects the MAX3421E. On the Core2 the display uses the same bus
+// from another task, so its pixels could reach the still-selected USB chip. Here CS goes high first.
+void __wrap_tuh_max3421_spi_cs_api(uint8_t, bool active) {
+    if (active) {
+        SPI.beginTransaction(SPISettings(kMax3421ClockHz, MSBFIRST, SPI_MODE0));
+        digitalWrite(IRB_USB_CS, LOW);
+    } else {
+        digitalWrite(IRB_USB_CS, HIGH);
+        SPI.endTransaction();
+    }
+}
 
 void tuh_mount_cb(uint8_t daddr) {
     uint16_t vid = 0;
@@ -94,10 +106,7 @@ bool Max3421Link::begin() {
         return true;
     }
 
-    // M5StickC Plus shares physical header pin G25/G36; leave G25 floating so G36 works cleanly as MISO.
-    pinMode(IRB_USB_MISO_SHARED_PIN, INPUT);
-
-    // CS idles HIGH so G0 is never pulled low across resets.
+    // Deselect the module before anything else uses the SPI bus it shares with the display.
     pinMode(IRB_USB_CS, OUTPUT);
     digitalWrite(IRB_USB_CS, HIGH);
 

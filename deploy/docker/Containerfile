@@ -1,0 +1,38 @@
+# IRobot: one image with the API and the Angular client (served from wwwroot).
+# Build from the repo root:  docker build -f deploy/docker/Containerfile -t localhost/irobot:latest .
+# See Documentation/Deployment/README.md.
+
+# --- 1. Angular client -------------------------------------------------------------------------------------------
+FROM docker.io/library/node:24-bookworm-slim AS client
+WORKDIR /src/Client-Web
+# Package files first, so npm ci is cached until the dependencies change.
+COPY Client-Web/package.json Client-Web/package-lock.json ./
+RUN npm ci
+COPY Client-Web/ ./
+RUN npm run build
+
+# --- 2. .NET API -------------------------------------------------------------------------------------------------
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS server
+ARG VERSION=0.0.0-local
+WORKDIR /src
+COPY global.json NuGet.config Directory.Build.props Directory.Build.targets Directory.Packages.props ./
+COPY Code/Libraries/ Code/Libraries/
+COPY Code/Server/Irb.ServiceDefaults/ Code/Server/Irb.ServiceDefaults/
+COPY Code/Server/Irb.WebApi/ Code/Server/Irb.WebApi/
+RUN dotnet publish Code/Server/Irb.WebApi/Irb.WebApi.csproj -c Release -o /app -p:Version=${VERSION}
+
+# --- 3. Runtime --------------------------------------------------------------------------------------------------
+FROM mcr.microsoft.com/dotnet/aspnet:10.0
+WORKDIR /app
+# 8080 serves the app behind Tailscale. 5180 is the home network port of the robot: RobotGateway__LanPort makes the
+# API answer nothing but /ws/robot there.
+ENV TZ=Europe/Brussels \
+    ASPNETCORE_ENVIRONMENT=Production \
+    ASPNETCORE_HTTP_PORTS=8080;5180 \
+    RobotGateway__LanPort=5180
+COPY --from=server /app ./
+COPY --from=client /src/Client-Web/dist/client-web/browser ./wwwroot
+# The base image has a non-root 'app' user; run as that one.
+USER $APP_UID
+EXPOSE 8080 5180
+ENTRYPOINT ["dotnet", "Irb.WebApi.dll"]

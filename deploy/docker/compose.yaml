@@ -1,0 +1,67 @@
+# IRobot on the UGREEN NAS (UGOS Pro Docker → Project), next to the 'stockpilot' project and independent of it.
+# Lives in /volume1/docker/irobot/ next to the secret files sql.env, api.env and tailscale.env.
+# Exactly one IRobot API may run: it hosts the Quartz scheduler and the robot connection.
+# See Documentation/Deployment/README.md.
+
+name: irobot
+
+services:
+  # Its own machine on the tailnet: https://irobot.<tailnet>.ts.net. The hostname below decides that URL.
+  tailscale:
+    image: tailscale/tailscale:latest
+    container_name: irobot-tailscale
+    hostname: irobot
+    env_file: ./tailscale.env # TS_AUTHKEY=tskey-auth-... (kept out of the repo)
+    environment:
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json
+      TS_USERSPACE: "false"
+      TS_EXTRA_ARGS: --advertise-tags=tag:server
+      # Log in once and keep that login in ./tailscale/state, so an expired auth key does not matter after a reboot.
+      TS_AUTH_ONCE: "true"
+    volumes:
+      - ./tailscale/state:/var/lib/tailscale
+      - ./tailscale/config:/config
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    cap_add: [net_admin, sys_module]
+    # The Core2 connects over the home Wi-Fi, not over Tailscale. The API shares this container's network, so its port
+    # is published here. It answers only /ws/robot (robot API key required). Never forward it on the router.
+    ports:
+      - "0.0.0.0:5180:5180"
+    restart: unless-stopped
+
+  # 2022 matches the SSDT target (Sql160). Express is free and has no licence key.
+  sql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: irobot-sql
+    env_file: ./sql.env # MSSQL_SA_PASSWORD=...
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Express
+      MSSQL_MEMORY_LIMIT_MB: "2048"
+      TZ: Europe/Brussels
+    # A named volume, not a shared folder: SQL Server runs as UID 10001 and fails on shared-folder permissions.
+    volumes:
+      - irobot-sqldata:/var/opt/mssql
+    # Only on the NAS itself; 14330 belongs to StockPilot. SSMS: ssh -L 14331:127.0.0.1:14331 <user>@<nas>.
+    ports:
+      - "127.0.0.1:14331:1433"
+    restart: unless-stopped
+
+  # API + Angular client. The image comes from the Azure DevOps build (irobot-image.tar.gz), never from a registry.
+  api:
+    image: localhost/irobot:latest
+    pull_policy: never
+    container_name: irobot-api
+    env_file: ./api.env # connection string with Server=sql,1433
+    # Shares the Tailscale container's network: Tailscale Serve proxies to 127.0.0.1:8080, and 'sql' still resolves.
+    network_mode: service:tailscale
+    depends_on: [sql, tailscale]
+    # Gives a running Quartz job time to finish before the container is killed.
+    stop_grace_period: 60s
+    # SQL Server needs a few seconds after a reboot; if the API starts too early it exits and comes back.
+    restart: unless-stopped
+
+volumes:
+  irobot-sqldata:
