@@ -1,4 +1,4 @@
-# Build pipeline — Azure DevOps pipeline "IRobot-Build".
+# Build pipeline — Azure DevOps pipeline "IRobot-Build" in project IRobot-Project.
 # Every push to main: tests, the container image (API + Angular) and the dacpac. The release pipeline (release.yml)
 # picks up the artifacts and deploys them to the UGREEN NAS. PR checks stay in GitHub Actions (.github/workflows/ci.yml).
 # See Documentation/Deployment/README.md.

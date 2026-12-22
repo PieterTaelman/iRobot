@@ -1,7 +1,8 @@
 # Deployment: UGREEN NAS with Docker, released by Azure Pipelines
 
 How IRobot runs in production, next to StockPilot on the same NAS. Decision record:
-[2026-12-22 hosting](../Research/2026-12-22-hosting-nas-docker.md). The files live in
+[2026-12-22 hosting](../Research/2026-12-22-hosting-nas-docker.md), with the
+[separate Azure DevOps project](../Research/2026-12-22-separate-azure-devops-project.md). The files live in
 [`deploy/docker/`](../../deploy/docker/) and [`azure-pipelines/`](../../azure-pipelines/).
 
 ## Overview
@@ -14,6 +15,8 @@ How IRobot runs in production, next to StockPilot on the same NAS. Decision reco
 | Web address | `https://irobot.<tailnet>.ts.net` | `https://stockpilot.<tailnet>.ts.net` |
 | SQL Server on the NAS itself | `127.0.0.1:14331` | `127.0.0.1:14330` |
 | Port on the home network | `5180`, robot only | none |
+| Azure DevOps project | `IRobot-Project` | `StockPilot` |
+| Environment (agent on the NAS) | `irobot-prod`, tag `nas` | `stockpilot-prod`, tag `nas` |
 | Pipelines | IRobot-Build, IRobot-Release | StockPilot-Build, StockPilot-Release |
 
 The app has no login: whoever can open the web address can drive the robot. That is why it is only on Tailscale.
@@ -59,17 +62,29 @@ chmod 600 *.env
 
 The release copies the compose file and the Tailscale config to this folder; the `.env` files are never touched.
 
-### 3. Pipelines in Azure DevOps
+### 3. Azure DevOps project and agent
 
-In the existing **StockPilot** project, because the agent on the NAS belongs to it:
+IRobot has its own project, separate from StockPilot. An agent registered in an environment belongs to one project, so
+the NAS gets a second agent next to the one of StockPilot.
+
+1. In the organisation `projectstaelmanpieter`: **New project** → name `IRobot-Project`, visibility Private.
+2. In that project: Pipelines → Environments → **New environment** → name `irobot-prod`, resource **Virtual machines**
+   → Generic provider, Linux → copy the registration script. It holds a temporary token, so do not save or share it.
+3. In the copied script, change the folder name `azagent` to `azagent-irobot`, so it cannot touch the StockPilot agent.
+   Run it on the NAS as the same user as the StockPilot agent (not root). Answer the tags question with `nas`.
+4. The environment now shows the NAS with tag `nas`. The StockPilot agent and its environment stay as they are.
+
+### 4. Pipelines
+
+In **IRobot-Project**:
 
 1. Pipelines → New pipeline → GitHub → `PieterTaelman/iRobot` → Existing YAML file → `/azure-pipelines/build.yml`.
    Save it and rename it to **IRobot-Build** (the release refers to that name).
 2. The same with `/azure-pipelines/release.yml`; rename it to **IRobot-Release**.
 3. Run IRobot-Build on `main`. IRobot-Release starts by itself afterwards. The first time it waits: press **Permit**
-   for the `stockpilot-prod` environment and the IRobot-Build pipeline.
+   for the `irobot-prod` environment and the IRobot-Build pipeline.
 
-### 4. Check
+### 5. Check
 
 - `https://irobot.<tailnet>.ts.net` opens the app on a device with Tailscale. The first time can take a moment while
   the certificate is made. If the console shows the machine as `irobot-1`, an older machine has the name: remove that
