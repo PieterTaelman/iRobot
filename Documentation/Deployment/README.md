@@ -1,23 +1,23 @@
 # Deployment: UGREEN NAS with Docker, released by Azure Pipelines
 
-How IRobot runs in production, next to StockPilot on the same NAS. Decision record:
+How IRobot runs in production. Decision record:
 [2026-12-22 hosting](../Research/2026-12-22-hosting-nas-docker.md), with the
 [separate Azure DevOps project](../Research/2026-12-22-separate-azure-devops-project.md). The files live in
 [`deploy/docker/`](../../deploy/docker/) and [`azure-pipelines/`](../../azure-pipelines/).
 
 ## Overview
 
-| Part | IRobot | StockPilot (for comparison) |
-|---|---|---|
-| Folder on the NAS | `/volume1/docker/irobot` | `/volume1/docker/stockpilot` |
-| Compose project | `irobot` | `stockpilot` |
-| Containers | `irobot-tailscale`, `irobot-sql`, `irobot-api` | `stockpilot-…` |
-| Web address | `https://irobot.<tailnet>.ts.net` | `https://stockpilot.<tailnet>.ts.net` |
-| SQL Server on the NAS itself | `127.0.0.1:14331` | `127.0.0.1:14330` |
-| Port on the home network | `5180`, robot only | none |
-| Azure DevOps project | `IRobot-Project` | `StockPilot` |
-| Environment (agent on the NAS) | `irobot-prod`, tag `nas` | `stockpilot-prod`, tag `nas` |
-| Pipelines | IRobot-Build, IRobot-Release | StockPilot-Build, StockPilot-Release |
+| Part | Value |
+|---|---|
+| Folder on the NAS | `/volume1/docker/irobot` |
+| Compose project | `irobot` |
+| Containers | `irobot-tailscale`, `irobot-sql`, `irobot-api` |
+| Web address | `https://irobot.<tailnet>.ts.net` |
+| SQL Server on the NAS itself | `127.0.0.1:14331` |
+| Port on the home network | `5180`, robot only |
+| Azure DevOps project | `IRobot-Project` |
+| Environment (agent on the NAS) | `irobot-prod`, tag `nas` |
+| Pipelines | IRobot-Build, IRobot-Release |
 
 The app has no login: whoever can open the web address can drive the robot. That is why it is only on Tailscale.
 Port 5180 answers only `/ws/robot`, where the Core2 must send its API key. Never forward it on the router.
@@ -41,10 +41,10 @@ Do these in order. Without step 2 the first release stops with "Missing …".
 ### 1. Tailscale key
 
 In the [Tailscale console](https://login.tailscale.com/admin/settings/keys): **Generate auth key**, turn on **Tags**
-and pick `tag:server` (it exists already for StockPilot). A one-time key is enough. Machines with a tag do not have to
-log in again later. MagicDNS and HTTPS certificates are already on for this tailnet because StockPilot uses them.
+and pick `tag:server`. A one-time key is enough. Machines with a tag do not have to log in again later.
 
-If the access rules name StockPilot only, also allow your devices to reach `tag:server` on port 443.
+Check that MagicDNS and HTTPS certificates are on (console → **DNS**), and that the access rules let your devices reach
+`tag:server` on port 443.
 
 ### 2. Secrets on the NAS
 
@@ -64,15 +64,17 @@ The release copies the compose file and the Tailscale config to this folder; the
 
 ### 3. Azure DevOps project and agent
 
-IRobot has its own project, separate from StockPilot. An agent registered in an environment belongs to one project, so
-the NAS gets a second agent next to the one of StockPilot.
+IRobot has its own project and its own agent on the NAS. An agent registered in an environment belongs to one project,
+so an agent of another project cannot be reused.
 
 1. In the organisation `projectstaelmanpieter`: **New project** → name `IRobot-Project`, visibility Private.
-2. In that project: Pipelines → Environments → **New environment** → name `irobot-prod`, resource **Virtual machines**
-   → Generic provider, Linux → copy the registration script. It holds a temporary token, so do not save or share it.
-3. In the copied script, change the folder name `azagent` to `azagent-irobot`, so it cannot touch the StockPilot agent.
-   Run it on the NAS as the same user as the StockPilot agent (not root). Answer the tags question with `nas`.
-4. The environment now shows the NAS with tag `nas`. The StockPilot agent and its environment stay as they are.
+2. In that project: Pipelines → Environments → **New environment** → name `irobot-prod`, resource **None**.
+3. Open `irobot-prod` → **Add resource** → Virtual machines → Generic provider, Linux → copy the registration script.
+   It holds a temporary token, so do not save or share it.
+4. In the copied script, change the folder name `azagent` to `azagent-irobot`. Any other agent on the NAS keeps its own
+   folder that way and is not touched. Run the script on the NAS as a normal user that may use Docker (not root).
+   Answer the tags question with `nas`.
+5. The environment now shows the NAS with tag `nas`.
 
 ### 4. Pipelines
 
@@ -126,7 +128,7 @@ docker cp irobot-sql:/var/opt/mssql/IRobot.bak /volume1/docker/irobot/
 
 - The API shares the network of `irobot-tailscale`. After that container is recreated, recreate the API too:
   `docker compose up -d --force-recreate api`. A release does this by itself.
-- SqlPackage stops when a schema change could lose data. Reshape the data by hand first, or add a before-publish script
-  as StockPilot has.
+- SqlPackage stops when a schema change could lose data. Reshape the data by hand first, or add a script that runs
+  before the publish step in `deploy-database.sh`.
 - The seed (sample robot, map and work area) runs only while the database has no robot.
 - Changing `MSSQL_SA_PASSWORD` in `sql.env` later does not change the password inside an existing database volume.
