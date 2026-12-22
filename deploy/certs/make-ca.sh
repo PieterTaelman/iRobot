@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Creates the private IRobot Home CA used to sign the M5StickC Plus HTTPS/wss certificate.
+# Creates the private IRobot Home CA used to sign the M5Stack Core2 HTTPS/wss certificate.
 # Run once on the Beelink (root key stays on the server with chmod 600).
 
 CERT_DIR="${1:-$(dirname "$0")/out}"

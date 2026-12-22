@@ -11,7 +11,7 @@ For frontend-only details, also read `Client-Web/AGENTS.md`.
 - **Frontend (`Client-Web/`)**: Angular 22, standalone + OnPush, zoneless + Signals, NgRx SignalStore + Events
   (`withEventHandlers`), Optimus UI (`@openng/optimus-ui`) + Tailwind CSS 4, SignalR, Vitest, Playwright, ESLint 9,
   Prettier.
-- **Firmware (`Firmware/`)**: PlatformIO, M5StickC Plus (ESP32-PICO-D4) + M5 USB Module v1.2 (MAX3421E SPI USB host,
+- **Firmware (`Firmware/`)**: PlatformIO, M5Stack Core2 v1.3 (ESP32, 8 MB PSRAM, 16 MB flash) + M5 USB Module v1.2 (MAX3421E SPI USB host,
   CDC-ACM), shared C++17 `RoombaOI` library (`Firmware/lib/RoombaOI`) tested natively with `pio test -e native`.
 
 ## Reference documentation
@@ -49,7 +49,7 @@ dotnet build IRobot.slnx -c Release --no-restore
 dotnet test --project Code/Tests/Irb.Core.UnitTests/Irb.Core.UnitTests.csproj
 dotnet test --project Code/Tests/Irb.Core.IntegrationTests/Irb.Core.IntegrationTests.csproj
 cd Client-Web && npm run lint && npm run format:check && npm test && npm run build
-cd Firmware && pio test -e native && pio run -e stickcplus
+cd Firmware && pio test -e native && pio run -e core2
 ```
 
 ## Gotchas

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Issues a 2-year leaf certificate for the M5StickC Plus signed by IRobot Home CA.
+# Issues a 2-year leaf certificate for the M5Stack Core2 signed by IRobot Home CA.
 # Usage: ./issue-robot-cert.sh <robot-fixed-ip> [hostname] [cert-dir]
 
 ROBOT_IP="${1:?Usage: $0 <robot-fixed-ip> [hostname] [cert-dir]}"
@@ -35,6 +35,6 @@ openssl x509 -req -in "$OUT_CSR" -CA "$CA_CERT" -CAkey "$CA_KEY" -CAcreateserial
   -out "$OUT_CERT" -days 730 -sha256 -extfile "$EXT_FILE"
 rm -f "$OUT_CSR" "$EXT_FILE"
 
-echo "Issued M5StickC Plus TLS certificate:"
+echo "Issued M5Stack Core2 TLS certificate:"
 echo "  Cert: $OUT_CERT"
 echo "  Key:  $OUT_KEY"
