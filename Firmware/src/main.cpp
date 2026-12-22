@@ -1,10 +1,10 @@
-// IRobot M5StickC Plus Firmware (Phases 2-7).
+// IRobot M5Stack Core2 Firmware (Phases 2-7).
 //
 // Dual-core FreeRTOS layout:
 //   Core 1 (controlTask, ~66 Hz): MAX3421E USB CDC-ACM, Safe mode ONLY (never Full),
-//     Button A unconditional E-STOP, odometry + MPU6886 gyro heading fusion, 300 ms
+//     touch-screen E-STOP, odometry + IMU gyro heading fusion, 300 ms
 //     manual drive deadman, map recorder/eraser, lane mission runner with 60 mm no-go
-//     lookahead & max 12 bumps, 135x240 display.
+//     lookahead & max 12 bumps, 320x240 display.
 //   Core 0 (networkTask): Wi-Fi STA + mDNS (or IRobot-setup AP), DirectServer (wss:// or ws://
 //     single controller), ServerLink (ws://<beelink>:5180/ws/robot), 10 Hz telemetry fanout.
 
@@ -34,7 +34,7 @@
 #include "net/ServerLink.h"
 #include "net/WifiSetup.h"
 #include "store/MapStore.h"
-#include "ui/StickUi.h"
+#include "ui/Core2Ui.h"
 
 namespace {
 
@@ -47,7 +47,7 @@ constexpr uint32_t kTelemetryIntervalMs = 100;  // 10 Hz
 enum class ControlMode : uint8_t { Idle, Manual, Mapping, Mission };
 
 irb::Max3421Link g_link;
-irb::StickUi g_ui;
+irb::Core2Ui g_ui;
 irb::MapStore g_store;
 irb::DeviceConfig g_cfg;
 irb::WifiSetup g_wifi;
@@ -160,7 +160,8 @@ void onSensorFrame(const uint8_t* payload, size_t len) {
     const uint32_t now = millis();
     g_lastFrameMs = now;
 
-    // Fuse MPU6886 z-axis gyro when available to reduce wheel slip heading drift.
+    // Fuse the z-axis gyro when available to reduce wheel slip heading drift. The Core2 IMU sits in the battery
+    // bottom: without that bottom (or an M5GO Bottom2) this falls back to wheel odometry.
     float gx = 0, gy = 0, gz = 0;
     if (g_lastImuMs > 0 && M5.Imu.isEnabled() && M5.Imu.getGyro(&gx, &gy, &gz)) {
         const double dt = (now - g_lastImuMs) / 1000.0;
@@ -410,17 +411,17 @@ void setup() {
 void loop() {
     const uint32_t now = millis();
 
-    // 1. Physical Button A emergency stop always wins immediately.
+    // 1. On-device emergency stop always wins immediately.
     bool estop = false;
     irb::SpikeAction action = irb::SpikeAction::None;
     g_ui.pollButtons(estop, action);
     if (estop) {
         if (g_mode == ControlMode::Mission && !g_activeRunId.empty()) {
-            enqueueOutbound(proto::encodeRunFinished(g_activeRunId, true, "E-STOP (Button A)", g_runDistanceMm,
+            enqueueOutbound(proto::encodeRunFinished(g_activeRunId, true, "E-STOP (on device)", g_runDistanceMm,
                                                      g_mission.bumps(), 0.0, g_runTrail));
             g_activeRunId.clear();
         }
-        sendStopPassive("E-STOP (Button A)");
+        sendStopPassive("E-STOP (on device)");
         g_ui.beepError();
     }
 

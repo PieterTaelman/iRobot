@@ -94,5 +94,5 @@ jobs:
       - name: Native unit tests
         run: bash ../.github/scripts/run.sh pio test -e native
 
-      - name: Build M5StickC Plus firmware
-        run: bash ../.github/scripts/run.sh pio run -e stickcplus
+      - name: Build M5Stack Core2 firmware
+        run: bash ../.github/scripts/run.sh pio run -e core2

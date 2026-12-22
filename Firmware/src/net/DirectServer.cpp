@@ -13,7 +13,7 @@ namespace irb {
 namespace {
 DirectServer* g_instance = nullptr;
 constexpr const char* kStatusPage =
-    "<!doctype html><html><body style='font-family:sans-serif'><h3>IRobot M5StickC Plus</h3>"
+    "<!doctype html><html><body style='font-family:sans-serif'><h3>IRobot M5Stack Core2</h3>"
     "<p>WebSocket endpoint: <code>/ws</code></p></body></html>";
 
 void addCorsHeaders(httpd_req_t* req) {
