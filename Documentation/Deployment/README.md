@@ -48,7 +48,7 @@ Check that MagicDNS and HTTPS certificates are on (console → **DNS**), and tha
 
 ### 2. Secrets on the NAS
 
-Over SSH, as the user that runs the Azure DevOps agent (it must be able to write in the folder):
+Over SSH, with your own NAS account:
 
 ```bash
 mkdir -p /volume1/docker/irobot && cd /volume1/docker/irobot
@@ -71,9 +71,31 @@ so an agent of another project cannot be reused.
 2. In that project: Pipelines → Environments → **New environment** → name `irobot-prod`, resource **None**.
 3. Open `irobot-prod` → **Add resource** → Virtual machines → Generic provider, Linux → copy the registration script.
    It holds a temporary token, so do not save or share it.
-4. In the copied script, change the folder name `azagent` to `azagent-irobot`. Any other agent on the NAS keeps its own
-   folder that way and is not touched. Run the script on the NAS as a normal user that may use Docker (not root).
-   Answer the tags question with `nas`.
+4. Run it on the NAS over SSH with your own account, **not** with `sudo` in front: the agent's `config.sh` refuses that.
+   First put the script in a temporary file: run the block below, paste the script, press Enter and then Ctrl+D.
+
+   ```bash
+   cd /volume1/docker
+   F=$(mktemp) && cat > "$F"
+   ```
+
+   Then adapt it and check the result. It must show four lines: `azagent-irobot`, `--agent irobot-nas`,
+   `--environmentname "irobot-prod"` and `svc.sh install root`.
+
+   ```bash
+   sed -i 's/azagent/azagent-irobot/g; s/\$HOSTNAME/irobot-nas/g; s/svc\.sh install/svc.sh install root/g' "$F"
+   grep -oE 'azagent-irobot|--agent [^ ]+|--environmentname [^ ]+|svc\.sh install root' "$F" | sort -u
+   ```
+
+   Run it and remove the file with the token. Answer the tags question with `Y` and then `nas`.
+
+   ```bash
+   bash "$F"; rm -f "$F"
+   ```
+
+   - The own folder and agent name keep this agent apart from any other agent on the NAS.
+   - The service runs as `root`, because only root may use Docker on this NAS and `svc.sh` cannot handle an account name
+     with a space. So whoever can change `main` or the pipelines can run commands as root on the NAS.
 5. The environment now shows the NAS with tag `nas`.
 
 ### 4. Pipelines
@@ -108,12 +130,15 @@ A schema change is not rolled back; that needs a restore of the backup.
 
 ## Day-to-day
 
+Put `sudo` in front of every `docker` command if your account may not use Docker.
+
 | Task | Command (on the NAS) |
 |---|---|
 | Status | `docker ps --filter name=irobot` |
 | API logs | `docker logs -f irobot-api` |
 | Tailscale logs | `docker logs -f irobot-tailscale` |
 | Restart the app | `docker restart irobot-api` |
+| Agent status | `sudo systemctl status 'vsts.agent.*irobot*'` |
 | SSMS from Windows | `ssh -L 14331:127.0.0.1:14331 <user>@<nas>`, then SSMS on `127.0.0.1,14331`, user `sa` |
 
 Backup, written to `/volume1/docker/irobot/IRobot.bak`:
