@@ -10,7 +10,7 @@ Network=irobot.network
 EnvironmentFile=%h/.config/irobot/irobot.env
 # Main UI/API stays bound to loopback behind Tailscale Serve.
 PublishPort=127.0.0.1:8080:8080
-# Dedicated LAN-only port for the M5StickC Plus outgoing /ws/robot connection (firewall to home subnet).
+# Dedicated LAN-only port for the M5Stack Core2 outgoing /ws/robot connection (firewall to home subnet).
 PublishPort=5180:5180
 
 [Service]

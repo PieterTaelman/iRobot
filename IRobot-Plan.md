@@ -22,11 +22,11 @@ its `Documentation/ProjectSetup/Setup_Project.md` and copy its patterns one to o
 
 | # | Decision | Status |
 |---|---|---|
-| 1 | **Robot hardware: M5StickC Plus + M5 USB Module v1.2.** The Stick (classic ESP32) cannot be a USB host itself. The module adds a **MAX3421E** USB host chip over SPI, and the Roomba's micro-USB cable plugs into its USB-A socket. The module is an M-Bus module made to stack under Core/Core2/CoreS3, so it is **wired to the Stick with jumper wires** (§3.1). | ✅ decided (2026-12-19) |
+| 1 | **Robot hardware: M5Stack Core2 + M5 USB Module v1.2.** The Core2 (classic ESP32) cannot be a USB host itself. The module adds a **MAX3421E** USB host chip over SPI, and the Roomba's micro-USB cable plugs into its USB-A socket. The module is an M-Bus module made to stack under Core/Core2/CoreS3, so it **stacks directly on the Core2**, without jumper wires (§3.1). | ✅ decided (2026-12-22, replaces the M5StickC Plus from 2026-12-19) |
 | 2 | Project name and prefix | proposal: `IRobot`, prefix `Irb` (`Irb.Core.Domain`, …, selector prefix `irb-`) |
 | 3 | **Hosting: like StockPilot.** A Podman container on the Beelink (Ubuntu, rootless, Quadlet), the database `IRobotDatabase` on SQL Server 2022 Express in a container, the Angular app served by the API (same origin), and Tailscale for the phone outside the home. | ✅ decided |
-| 4 | **Server ↔ Stick link.** The Stick opens the connection itself (outgoing WebSocket to the Beelink), so no port is needed on the Stick or on the router. On the Beelink one port is opened **on the LAN only** (e.g. `5180`, firewall: home subnet only) for `/ws/robot`, with a robot API key. The rest of the API stays at `127.0.0.1` behind Tailscale, as in StockPilot. | ✅ decided: open the port |
-| 5 | **HTTPS directly to the Stick: yes, possible.** The Stick runs a small web server with **HTTPS + secure WebSocket (`wss://`)** (ESP-IDF `esp_https_server`, about 40–50 KB RAM per TLS connection, a one-time handshake of about 1 s, then the delay stays low). The browser only accepts it with a trusted certificate, so we make our **own small certificate authority (CA)** once: install its root certificate on the phone, and give the Stick a certificate for its fixed IP and `irobot.local`. Then the app, loaded over https from the Beelink/Tailscale, can talk to the Stick directly while the phone is on the home Wi-Fi, and stays installable as a PWA. Fallback without the CA: open the app over LAN http. | ✅ decided: HTTPS with own CA (details §3.3) |
+| 4 | **Server ↔ Core2 link.** The Core2 opens the connection itself (outgoing WebSocket to the Beelink), so no port is needed on the Core2 or on the router. On the Beelink one port is opened **on the LAN only** (e.g. `5180`, firewall: home subnet only) for `/ws/robot`, with a robot API key. The rest of the API stays at `127.0.0.1` behind Tailscale, as in StockPilot. | ✅ decided: open the port |
+| 5 | **HTTPS directly to the Core2: yes, possible.** The Core2 runs a small web server with **HTTPS + secure WebSocket (`wss://`)** (ESP-IDF `esp_https_server`, about 40–50 KB RAM per TLS connection, a one-time handshake of about 1 s, then the delay stays low). The browser only accepts it with a trusted certificate, so we make our **own small certificate authority (CA)** once: install its root certificate on the phone, and give the Core2 a certificate for its fixed IP and `irobot.local`. Then the app, loaded over https from the Beelink/Tailscale, can talk to the Core2 directly while the phone is on the home Wi-Fi, and stays installable as a PWA. Fallback without the CA: open the app over LAN http. | ✅ decided: HTTPS with own CA (details §3.3) |
 | 6 | Authentication | Like StockPilot: none for now (`ICurrentUser` stub); network access is the protection (Tailscale + LAN). Direct link: pairing token. |
 | 7 | CI/CD | Like StockPilot: GitHub Actions for PRs, Azure Pipelines build + release to the Beelink. Firmware build in CI with `pio run` + `pio test -e native`. |
 
@@ -42,7 +42,7 @@ flowchart LR
     subgraph USBM["M5 USB Module v1.2"]
         MAX["MAX3421E USB host<br/>USB-A socket"]
     end
-    subgraph M5["M5StickC Plus (ESP32)"]
+    subgraph M5["M5Stack Core2 (ESP32)"]
         USB["CDC-ACM link<br/>(SPI to MAX3421E)"]
         CORE["RoombaOI core (from RoombaReadout):<br/>parser, sensors, odometry, drive safety,<br/>map, planner, mission"]
         REC["Map recorder<br/>(boundary / no-go / channel / eraser)"]
@@ -70,8 +70,8 @@ flowchart LR
         APP["Remote, Mapping, Maps,<br/>Runs, Schedules, Status"]
     end
     OI <-- "micro-USB cable" --> MAX
-    MAX <-- "SPI jumper wires" --> USB
-    WSC <-- "WebSocket, outgoing from the Stick<br/>(LAN port on the Beelink)" --> GW
+    MAX <-- "SPI over the M-Bus" --> USB
+    WSC <-- "WebSocket, outgoing from the Core2<br/>(LAN port on the Beelink)" --> GW
     APP <-- "1. direct: drive + mapping (lowest delay)" --> WSS
     APP <-- "2. REST + SignalR: maps, runs, history<br/>(and relay remote control)" --> Server
 ```
@@ -88,8 +88,8 @@ flowchart LR
 
 | Path | Used for | Delay | Notes |
 |---|---|---|---|
-| **Direct**: app ↔ Stick `wss://` | Remote control, mapping (live path), live status | ~10–30 ms on Wi-Fi | Phone on the home Wi-Fi, own CA installed on the phone (§3.3). A pairing token is sent in the first message. |
-| **Relay**: app ↔ SignalR ↔ server ↔ Stick WebSocket | The same, when the phone is away from home or direct fails | +20–60 ms | Nice-to-have (phase 7). Same message format, so the robot doesn't care. |
+| **Direct**: app ↔ Core2 `wss://` | Remote control, mapping (live path), live status | ~10–30 ms on Wi-Fi | Phone on the home Wi-Fi, own CA installed on the phone (§3.3). A pairing token is sent in the first message. |
+| **Relay**: app ↔ SignalR ↔ server ↔ Core2 WebSocket | The same, when the phone is away from home or direct fails | +20–60 ms | Nice-to-have (phase 7). Same message format, so the robot doesn't care. |
 | **Server REST** | Maps, runs, schedules, settings | not time-critical | Always through the server. |
 
 The app's `RobotLink` service picks the path automatically: it tries `wss://<robot IP>/ws` first (IP from the
@@ -151,37 +151,42 @@ Rules (checked in the M5 recorder and again in the server's domain):
 
 ---
 
-## 3. Robot firmware (M5StickC Plus + USB Module v1.2)
+## 3. Robot firmware (M5Stack Core2 + USB Module v1.2)
 
 Project: `IRobot/Firmware/` (PlatformIO, VS Code). The `RoombaOI` library moves to `Firmware/lib/RoombaOI`
 **unchanged** (`RoombaReadout` keeps working as the laptop test bench and links the same library).
 
-### 3.1 Wiring the USB Module to the Stick
+### 3.1 Stacking the USB Module on the Core2
 
-The module talks SPI (pins on its M-Bus header: MOSI 7, MISO 9, SCLK 11, CS 20/22/24 and INT 2/26 chosen with the
-DIP switches, EN 6, 3V3 12, 5V 28, GND 1/3/5). The Stick has five free GPIOs: G0, G26, G25/G36 (one shared pin),
-G32 and G33 (Grove). That is exactly enough:
+The module plugs onto the Core2's M-Bus connector. The DIP switches choose which bus pins carry CS and INT:
 
-| Signal | Module M-Bus pin | Stick pin | Why this pin |
+| Signal | M-Bus pin | Core2 pin | Note |
 |---|---|---|---|
-| SCLK | 11 | **G26** | output, no boot role |
-| MOSI | 7 | **G32** (Grove) | output |
-| MISO | 9 | **G36** (shared with G25: set G25 to floating input) | G36 is input-only, which is fine for MISO |
-| CS | 20, 22 or 24 (DIP) | **G0** | CS idles high, so G0 stays high at boot (G0 low at boot = download mode) |
-| INT | 2 or 26 (DIP) | **G33** (Grove) | input |
-| EN | 6 | 3V3 (check the schematic first) | keeps the module enabled |
-| 3V3 / GND | 12 / 1, 3, 5 | 3V3 / GND | logic supply |
-| 5V | 28 | **5 V from the buck converter**, not from the Stick | the module's USB-A VBUS feeds the Roomba port, about 100–500 mA |
+| SCLK | 11 | **G18** | shared with the display and SD card |
+| MOSI | 7 | **G23** | shared with the display and SD card |
+| MISO | 9 | **G38** | shared with the display and SD card |
+| CS | 22 (DIP) | **G19** | free. Not pin 20 (G33, Grove port) or 24 (G0, speaker and microphone clock) |
+| INT | 2 (DIP) | **G35** | free. Not pin 26 (G34, microphone data) |
+| EN | 6 | RST | the Core2's reset line |
+| 3V3 / GND | 12 / 1, 3, 5 | 3V3 / GND | |
+| 5V | 28 | 5V | the module's USB-A VBUS feeds the Roomba port |
 
-Before soldering, check two things in the module schematic (`SCH_USBHost_V1.2.pdf`): that VBUS on the USB-A socket
-really comes from M-Bus 5V, and what EN switches. The microphone also uses G0, so the mic stays unused. A small
-3D-printed or Velcro holder keeps the Stick and the 54 × 54 mm module together under the Roomba's top cover.
+This CS/INT choice comes from the M5Stack pin tables and is not tested on hardware yet. Read the DIP switch positions
+from the module's print or from `SCH_USBHost_V1.2.pdf`. Also check there that VBUS on the USB-A socket really comes
+from M-Bus 5V.
+
+**Shared SPI bus.** The display and the MAX3421E use the same SPI bus from different tasks. The Arduino SPI lock keeps
+their transfers apart, but the USB library releases that lock before it deselects its chip. `Max3421Link.cpp` replaces
+that one function so the chip is deselected first. The display only redraws lines that changed, to keep the bus free.
+
+**Battery bottom.** M5Stack says to remove the Core2's battery bottom when stacking modules. The battery, IMU and
+microphone are in that bottom. An M5GO Bottom2 keeps them. Without an IMU the firmware uses wheel odometry only.
 
 Software: the M5 library `M5-Max3421E-USBShield` (a fork of USB_Host_Shield_2.0), which has a **CDC-ACM** class
 (`ACM`). Pins are set in the library's SPI and `USB_HOST_SHIELD` settings. This is the riskiest part, so phase 2 tests it
 first: the Roomba must enumerate as CDC-ACM and stream packet 100 at 115200.
 
-### 3.2 Memory budget (ESP32-PICO-D4: 520 KB SRAM, no PSRAM, 4 MB flash)
+### 3.2 Memory budget (ESP32: 520 KB SRAM, 8 MB PSRAM, 16 MB flash)
 
 | Part | RAM, roughly |
 |---|---|
@@ -191,21 +196,22 @@ first: the Roomba must enumerate as CDC-ACM and stream packet 100 at 115200.
 | USB host library + OI buffers | 10 KB |
 | Map + planner grid (50 mm cells, 10 × 10 m = 40 000 cells × 1 byte) + A* buffers | 40 KB + ~250 KB during planning |
 
-A* needs float costs for each cell, which is too much for a big map. On the Stick the planner switches to `uint16_t`
+Wi-Fi and USB need internal SRAM; large planner buffers can go to PSRAM. The limits below were set for a board without
+PSRAM and still apply until they are measured on the Core2. The planner switches to `uint16_t`
 costs and 100 mm cells when the map is larger than 6 × 6 m, and plans **one work area at a time**. The native tests
 run the same code with the same limits.
 
-### 3.3 HTTPS on the Stick (own certificate authority)
+### 3.3 HTTPS on the Core2 (own certificate authority)
 
 1. Once, on the Beelink: a script `deploy/certs/make-ca.sh` creates `IRobot Home CA` (root key stays on the server,
    chmod 600).
 2. Install the root certificate on the phone. Android: Settings → Security → Encryption & credentials → Install
    a certificate → CA certificate. iPhone: install the profile, then Settings → General → About → Certificate Trust
    Settings → enable full trust.
-3. Give the Stick a fixed IP (a DHCP reservation in the router). The server issues the Stick's certificate for that IP
-   and `irobot.local` (valid 2 years), and sends it to the Stick over the server link. The Stick keeps it in flash
-   (NVS), with the key never leaving the Stick or the server.
-4. The Stick serves `https://<ip>/` (a tiny status page) and `wss://<ip>/ws` (the direct link).
+3. Give the Core2 a fixed IP (a DHCP reservation in the router). The server issues the Core2's certificate for that IP
+   and `irobot.local` (valid 2 years), and sends it to the Core2 over the server link. The Core2 keeps it in flash
+   (NVS), with the key never leaving the Core2 or the server.
+4. The Core2 serves `https://<ip>/` (a tiny status page) and `wss://<ip>/ws` (the direct link).
    - It answers CORS and Private Network Access preflights for the app's origin
      (`https://beelink-ubuntu.<tailnet>.ts.net`).
    - Phase 3 checks on the real phone that Chrome allows an https page on the Tailscale name to open `wss://` to a
@@ -213,7 +219,7 @@ run the same code with the same limits.
 
 ```
 Firmware/
-  platformio.ini            env:stickcplus (ESP32, Arduino-ESP32 + M5StickCPlus2/M5Unified + M5-Max3421E-USBShield),
+  platformio.ini            env:core2 (ESP32, Arduino-ESP32 + M5Unified + M5-Max3421E-USBShield),
                             env:native (tests + laptop tool)
   lib/RoombaOI/             OIStream, Sensors, Drive, Odometry, MapData, Planner, Mission + new Recorder (eraser,
                             close-loop), Channel support, Protocol (JSON messages, ArduinoJson)
@@ -223,8 +229,9 @@ Firmware/
   src/net/DirectServer.*    HTTPS + wss server (esp_https_server, own-CA certificate §3.3), one controller at a time
   src/net/ServerLink.*      WebSocket client to ws://<beelink-lan>:5180/ws/robot with API key, reconnect with back-off
   src/store/MapStore.*      LittleFS: active map JSON + version; NVS: Wi-Fi, API key, certificate
-  src/ui/StickUi.*          screen (135 × 240): IP, Wi-Fi and server state, battery, mode, last error;
-                            button A = emergency stop (wheels + motors off, Passive), button B = next screen;
+  src/ui/Core2Ui.*          touch screen (320 × 240): USB, Wi-Fi and server state, battery, mode, last error;
+                            touch the screen = emergency stop (wheels + motors off, Passive), latched until
+                            circle C is held for 1 s; circle B = next screen;
                             buzzer beeps on errors
   test/                     native tests (existing 13 + recorder/channel/protocol)
 ```
@@ -234,14 +241,15 @@ Safety (unchanged rules from RoombaReadout, now on the robot itself):
 - Manual drive stops when no command arrives for 300 ms, or the sensor data is older than 300 ms.
 - A run stops when the robot leaves Safe mode (cliff, lifted wheel, charger) or bumps more than 12 times.
 - **No-go check every frame**: if the point 60 mm ahead touches a no-go zone, back off 10 cm and skip that waypoint.
-- Wi-Fi lost: manual driving stops at once, a cleaning run continues and ends with Seek Dock, and the button always
-  stops everything.
+- Wi-Fi lost: manual driving stops at once, a cleaning run continues and ends with Seek Dock, and a touch on
+  the screen stops everything.
 - Quirks of this 965 that the code must keep handling: packet 100 has 94 data bytes; the OI goes silent while the
   robot sleeps; Reset (7) re-enumerates the USB port.
 
 Power: as in `Roomba965-ESP32-Plan.md` §3.2. Battery → 1 A fuse → buck converter 5.0 V (≥ 1.5 A) → the USB Module's
-M-Bus 5V (VBUS for the Roomba port) **and** the Stick's 5 V input (Grove 5V or the HAT 5V-in pin, 4.8–5.5 V). Measure
-5.0 V before connecting. The Stick's own battery bridges short drops.
+M-Bus 5V (VBUS for the Roomba port) **and** the Core2's 5 V input (through the same M-Bus 5V pin). Measure
+5.0 V before connecting. A battery on the M5 is a safety part: the 300 ms deadman runs on the M5, so if the M5 loses power
+while driving, nothing sends the stop command.
 
 ### Message protocol (JSON over WebSocket; the same on the direct and the server link)
 
@@ -363,10 +371,10 @@ features/
 
 | Phase | Result | Done when |
 |---|---|---|
-| **0** | Decisions §0 written in `Documentation/Research/`; buck converter, fuse, jumper wires; module schematic checked (VBUS, EN) | Wiring table §3.1 confirmed |
+| **0** | Decisions §0 written in `Documentation/Research/`; buck converter, fuse; module schematic checked (VBUS, EN) | Pin table §3.1 confirmed |
 | **1** | Repository skeleton via StockPilot `Setup_Project.md` (prefix `Irb`), `Robots` module as the worked example instead of `Samples` | CI green, AppHost starts SQL + API + Angular |
-| **2** | **Firmware spike**: Stick + USB Module ↔ Roomba over CDC-ACM (beep, packet 100 stream, drive 1 m); `RoombaOI` moved to `Firmware/lib`; memory check | Sensor frames on the Stick's screen; at least 120 KB heap free with Wi-Fi on; 13 native tests still green |
-| **3** | Direct link: own CA + HTTPS/wss server on the Stick + Angular **Remote** page (joystick) + status | Driving from the phone over `wss`; wheels stop within 300 ms when the app closes; PNA check from the Tailscale origin done |
+| **2** | **Firmware spike**: Core2 + USB Module ↔ Roomba over CDC-ACM (beep, packet 100 stream, drive 1 m); `RoombaOI` moved to `Firmware/lib`; memory check | Sensor frames on the Core2's screen; at least 120 KB heap free with Wi-Fi on; 13 native tests still green |
+| **3** | Direct link: own CA + HTTPS/wss server on the Core2 + Angular **Remote** page (joystick) + status | Driving from the phone over `wss`; wheels stop within 300 ms when the app closes; PNA check from the Tailscale origin done |
 | **4** | **Mapping**: recorder (boundary, no-go, channel, eraser, close-loop) + planner with channels + Angular wizard + Maps API/DB; app saves recorded areas on the server | Map of two rooms with a channel and a no-go zone stored on the server |
 | **5** | Server link: M5 ↔ `/ws/robot`, RobotGateway, map sync by version, SignalR telemetry, robot simulator in Aspire | Map edits on the phone reach the robot within 2 s |
 | **6** | **Cleaning runs** from the app and schedules (Quartz), live progress, history with trail and coverage | Scheduled run cleans the chosen areas and docks; the run is in the history |
@@ -392,9 +400,10 @@ features/
 | Risk | Mitigation |
 |---|---|
 | The MAX3421E ACM driver does not enumerate the Roomba (unusual descriptors) | Phase 2 spike before anything else; read the device descriptors with the library's `USB_desc` example; fall back to the generic `ACM` class with a custom config, or an M5 CoreS3 (native USB host) stacked on the same module-free setup |
-| Classic ESP32 memory (no PSRAM) with TLS + planner | One TLS client only, uint16 A* and per-area planning (§3.2); heap watermark on the Stick's screen; if still too tight: plan on the server (C# port of the planner) and send only waypoints |
-| Odometry drift on long runs | Every run starts at the dock; short lanes; use the Stick's **built-in IMU (MPU6886)** gyro for heading (phase 6); later UWB (`Roomba965-ESP32-Plan.md` phase 4) |
-| Chrome blocks `wss://` from the Tailscale page to the Stick's private IP (Private Network Access) | The Stick answers the PNA preflight; if Chrome still refuses, use the app over LAN http for driving, or the relay |
-| Wiring comes loose while the robot drives | Solder or crimp the jumper wires, strain relief, holder under the top cover |
+| Internal SRAM of the ESP32 with TLS + planner | One TLS client only, uint16 A* and per-area planning (§3.2); heap watermark on the Core2's screen; if still too tight: plan on the server (C# port of the planner) and send only waypoints |
+| Odometry drift on long runs | Every run starts at the dock; short lanes; use the Core2's **IMU (BMI270, in the battery bottom)** gyro for heading (phase 6); later UWB (`Roomba965-ESP32-Plan.md` phase 4) |
+| Chrome blocks `wss://` from the Tailscale page to the Core2's private IP (Private Network Access) | The Core2 answers the PNA preflight; if Chrome still refuses, use the app over LAN http for driving, or the relay |
+| The module or USB cable comes loose while the robot drives | Screw the stack together, strain relief on the cable, holder under the top cover |
+| The M5 loses power while the robot drives | Keep a battery on the M5 (M5GO Bottom2 or the module's battery socket) |
 | Wi-Fi drop during manual driving | Deadman timeouts on the M5 (300 ms), not in the app |
 | Robot sleeps and the OI goes silent | Firmware detects the silence and shows "robot asleep: put it on the dock / press CLEAN" in the app |

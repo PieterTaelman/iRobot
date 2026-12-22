@@ -1,6 +1,6 @@
 # IRobot
 
-Custom control for a Roomba 965: M5StickC Plus + M5 USB Module v1.2 firmware (PlatformIO), a .NET 10 home server
+Custom control for a Roomba 965: M5Stack Core2 + M5 USB Module v1.2 firmware (PlatformIO), a .NET 10 home server
 (Clean Architecture, Mediator v3, SQL Server SSDT, Aspire 13.6) and a mobile-first Angular 22 app (NgRx SignalStore +
 Events, Optimus UI, Tailwind 4, SignalR).
 
@@ -64,10 +64,10 @@ npm run build
 # Firmware (PlatformIO)
 cd Firmware
 pio test -e native
-pio run -e stickcplus
+pio run -e core2
 ```
 
 ## CI
 
 GitHub Actions (`.github/workflows/ci.yml`) runs GitVersion, .NET build/unit/integration tests, Angular
-lint/format/test/build, and PlatformIO firmware tests (`pio test -e native` + `pio run -e stickcplus`).
+lint/format/test/build, and PlatformIO firmware tests (`pio test -e native` + `pio run -e core2`).

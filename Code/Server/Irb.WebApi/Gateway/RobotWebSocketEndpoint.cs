@@ -16,7 +16,7 @@ using Microsoft.AspNetCore.SignalR;
 namespace Irb.WebApi.Gateway;
 
 /// <summary>
-/// Plain WebSocket endpoint (/ws/robot) for the M5StickC Plus and robot simulator.
+/// Plain WebSocket endpoint (/ws/robot) for the M5Stack Core2 and robot simulator.
 /// Authenticates via API key hash in the first `hello` message (or X-Robot-Api-Key header).
 /// </summary>
 public static class RobotWebSocketEndpoint

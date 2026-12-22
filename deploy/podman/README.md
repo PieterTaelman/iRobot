@@ -15,4 +15,4 @@ Rootless Podman Quadlet setup hosting SQL Server 2022 Express and the combined .
    systemctl --user daemon-reload
    systemctl --user start irobot-sql.service irobot.service
    ```
-5. Firewall port `5180/tcp` to your home LAN subnet only (for the M5StickC Plus `/ws/robot` link). Keep `8080` bound to `127.0.0.1` behind Tailscale Serve.
+5. Firewall port `5180/tcp` to your home LAN subnet only (for the M5Stack Core2 `/ws/robot` link). Keep `8080` bound to `127.0.0.1` behind Tailscale Serve.

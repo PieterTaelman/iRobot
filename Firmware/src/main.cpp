@@ -1,10 +1,10 @@
-// IRobot M5StickC Plus Firmware (Phases 2-7).
+// IRobot M5Stack Core2 Firmware (Phases 2-7).
 //
 // Dual-core FreeRTOS layout:
 //   Core 1 (controlTask, ~66 Hz): MAX3421E USB CDC-ACM, Safe mode ONLY (never Full),
-//     Button A unconditional E-STOP, odometry + MPU6886 gyro heading fusion, 300 ms
+//     touch-screen E-STOP, odometry + IMU gyro heading fusion, 300 ms
 //     manual drive deadman, map recorder/eraser, lane mission runner with 60 mm no-go
-//     lookahead & max 12 bumps, 135x240 display.
+//     lookahead & max 12 bumps, 320x240 display.
 //   Core 0 (networkTask): Wi-Fi STA + mDNS (or IRobot-setup AP), DirectServer (wss:// or ws://
 //     single controller), ServerLink (ws://<beelink>:5180/ws/robot), 10 Hz telemetry fanout.
 
@@ -20,6 +20,7 @@
 
 #include "Banner.h"
 #include "Drive.h"
+#include "EStop.h"
 #include "MapData.h"
 #include "Mission.h"
 #include "OILink.h"
@@ -34,7 +35,7 @@
 #include "net/ServerLink.h"
 #include "net/WifiSetup.h"
 #include "store/MapStore.h"
-#include "ui/StickUi.h"
+#include "ui/Core2Ui.h"
 
 namespace {
 
@@ -44,10 +45,18 @@ constexpr uint32_t kSensorTimeoutMs = 300;
 constexpr uint32_t kManualDeadmanMs = 300;
 constexpr uint32_t kTelemetryIntervalMs = 100;  // 10 Hz
 
-enum class ControlMode : uint8_t { Idle, Manual, Mapping, Mission };
+constexpr uint32_t kDriveTestTimeoutMs = 10000;
+constexpr int kDriveTestSpeedMmPerSec = 150;
+constexpr double kDriveTestTargetMm = 1000.0;
+
+// OI song opcodes used for the beep test.
+constexpr uint8_t kOiSongDefine = 140;
+constexpr uint8_t kOiSongPlay = 141;
+
+enum class ControlMode : uint8_t { Idle, Manual, Mapping, Mission, DriveTest };
 
 irb::Max3421Link g_link;
-irb::StickUi g_ui;
+irb::Core2Ui g_ui;
 irb::MapStore g_store;
 irb::DeviceConfig g_cfg;
 irb::WifiSetup g_wifi;
@@ -81,6 +90,9 @@ uint32_t g_fpsWindowFrames = 0;
 float g_fps = 0.0f;
 
 ControlMode g_mode = ControlMode::Idle;
+EStopLatch g_estop;
+uint32_t g_driveTestStartMs = 0;
+double g_driveTestStartMm = 0.0;
 WheelSpeeds g_manualReq{};
 WheelSpeeds g_lastSentWheels{};
 uint32_t g_lastManualCmdMs = 0;
@@ -160,7 +172,8 @@ void onSensorFrame(const uint8_t* payload, size_t len) {
     const uint32_t now = millis();
     g_lastFrameMs = now;
 
-    // Fuse MPU6886 z-axis gyro when available to reduce wheel slip heading drift.
+    // Fuse the z-axis gyro when available to reduce wheel slip heading drift. The Core2 IMU sits in the battery
+    // bottom: without that bottom (or an M5GO Bottom2) this falls back to wheel odometry.
     float gx = 0, gy = 0, gz = 0;
     if (g_lastImuMs > 0 && M5.Imu.isEnabled() && M5.Imu.getGyro(&gx, &gy, &gz)) {
         const double dt = (now - g_lastImuMs) / 1000.0;
@@ -172,6 +185,116 @@ void onSensorFrame(const uint8_t* payload, size_t len) {
     g_lastImuMs = now;
 }
 
+// The tests only start from standstill, so they never interrupt a run, a recording or manual driving.
+bool canStartTest() {
+    if (g_estop.engaged()) {
+        setStatus("Test refused: hold C to release stop");
+    } else if (g_mode != ControlMode::Idle || g_recorder.active()) {
+        setStatus("Test refused: robot is busy");
+    } else if (!g_link.isCdcMounted()) {
+        setStatus("Test refused: no USB");
+    } else {
+        return true;
+    }
+    g_ui.beepError();
+    return false;
+}
+
+void runBeepTest() {
+    g_link.write({OI::Start});
+    delay(50);
+    g_link.write({OI::Safe});
+    delay(50);
+    g_link.write({kOiSongDefine, 0, 1, 72, 32});
+    g_link.write({kOiSongPlay, 0});
+    delay(600);
+    g_link.write({OI::Start});  // Back to Passive.
+    g_ui.beepOk();
+    setStatus("Beep test sent (Safe->Passive)");
+}
+
+void startDriveTest() {
+    const uint32_t now = millis();
+    if (!g_haveSensors || now - g_lastFrameMs > kSensorTimeoutMs) {
+        setStatus("Test refused: no sensor data");
+        g_ui.beepError();
+        return;
+    }
+    if (!g_link.write({OI::Safe})) {
+        setStatus("Test refused: USB write failed");
+        g_ui.beepError();
+        return;
+    }
+    g_mode = ControlMode::DriveTest;
+    g_driveTestStartMs = now;
+    g_driveTestStartMm = g_odo.travelled();
+    setStatus("Driving 1.0 m (Safe)...");
+    g_ui.beepOk();
+}
+
+void stepDriveTest(uint32_t now) {
+    std::string stop;
+    if (now - g_lastFrameMs > kSensorTimeoutMs) {
+        stop = "Drive test stopped: sensor timeout";
+    } else if (now - g_driveTestStartMs > 250 && g_sensors.oiMode != 2) {
+        // The robot gets 250 ms to report Safe mode.
+        stop = "Drive test stopped: left Safe mode";
+    } else if (now - g_driveTestStartMs >= kDriveTestTimeoutMs) {
+        stop = "Drive test stopped: 10 s timeout";
+    }
+    if (stop.empty() && g_odo.travelled() - g_driveTestStartMm >= kDriveTestTargetMm) {
+        sendStopPassive("Drive test 1.0 m complete");
+        g_ui.beepOk();
+        return;
+    }
+    if (stop.empty() && now - g_lastDriveSendMs >= 50) {
+        std::string block;
+        const WheelSpeeds safe =
+            limitDrive({kDriveTestSpeedMmPerSec, kDriveTestSpeedMmPerSec}, g_sensors, DriveLimits{200}, block);
+        if (block.empty()) {
+            sendWheelsSafe(safe, false);
+            g_lastDriveSendMs = now;
+        } else {
+            stop = "Drive test stopped: " + block;
+        }
+    }
+    if (!stop.empty()) {
+        sendStopPassive(stop);
+        g_ui.beepError();
+    }
+}
+
+void handleUiAction(irb::SpikeAction action) {
+    if (action == irb::SpikeAction::None) return;
+
+    if (action == irb::SpikeAction::ReleaseEStop) {
+        if (g_estop.engaged()) {
+            g_estop.release();
+            setStatus("Stop released");
+            g_ui.beepOk();
+        }
+        return;
+    }
+
+    if (!canStartTest()) return;
+    switch (action) {
+        case irb::SpikeAction::BeepTest:
+            runBeepTest();
+            break;
+        case irb::SpikeAction::DriveOneMeter:
+            startDriveTest();
+            break;
+        case irb::SpikeAction::SendReset:
+            sendStopPassive("Sending OI Reset (7)...");
+            g_link.write({OI::PauseStream, 0});
+            delay(50);
+            g_link.write({OI::Reset});
+            break;
+        default:
+            break;
+    }
+}
+
 void handleInboundMessage(const std::string& json) {
     proto::InboundMessage msg;
     std::string err;
@@ -180,8 +303,19 @@ void handleInboundMessage(const std::string& json) {
         return;
     }
 
+    if (g_estop.engaged() && EStopLatch::startsMotion(msg.type)) {
+        const std::string reason = "Emergency stop is active: release it on the robot";
+        if (msg.type == proto::InboundType::RunStart) {
+            // The server waits for an answer to run.start.
+            enqueueOutbound(proto::encodeRunFinished(msg.runId, true, reason, 0, 0, 0, {}));
+        }
+        enqueueOutbound(proto::encodeError(reason));
+        return;
+    }
+
     switch (msg.type) {
         case proto::InboundType::Drive:
+            if (!g_estop.allowDrive({msg.left, msg.right}, millis())) break;
             if (g_mode == ControlMode::Mission) {
                 g_mission.abort("Manual override");
             }
@@ -228,7 +362,8 @@ void handleInboundMessage(const std::string& json) {
             break;
 
         case proto::InboundType::RecErase:
-            g_recorder.setErasing(msg.eraseOn);
+            // Erasing drives the robot backwards.
+            g_recorder.setErasing(msg.eraseOn && !g_estop.engaged());
             break;
 
         case proto::InboundType::RecDone: {
@@ -408,20 +543,25 @@ void setup() {
 }
 
 void loop() {
-    const uint32_t now = millis();
+    uint32_t now = millis();
 
-    // 1. Physical Button A emergency stop always wins immediately.
+    // 1. On-device emergency stop always wins immediately.
     bool estop = false;
     irb::SpikeAction action = irb::SpikeAction::None;
     g_ui.pollButtons(estop, action);
     if (estop) {
+        g_estop.engage();
+        g_recorder.setErasing(false);
         if (g_mode == ControlMode::Mission && !g_activeRunId.empty()) {
-            enqueueOutbound(proto::encodeRunFinished(g_activeRunId, true, "E-STOP (Button A)", g_runDistanceMm,
+            enqueueOutbound(proto::encodeRunFinished(g_activeRunId, true, "E-STOP (on device)", g_runDistanceMm,
                                                      g_mission.bumps(), 0.0, g_runTrail));
             g_activeRunId.clear();
         }
-        sendStopPassive("E-STOP (Button A)");
+        sendStopPassive("E-STOP (on device)");
+        enqueueOutbound(proto::encodeEvent("error", "Emergency stop on the robot"));
         g_ui.beepError();
+    } else {
+        handleUiAction(action);
     }
 
     // 2. Drain inbound commands from DirectServer / ServerLink.
@@ -452,10 +592,15 @@ void loop() {
         uint8_t buf[256];
         const int n = g_link.read(buf, sizeof(buf));
         if (n > 0) g_parser.feed(buf, static_cast<size_t>(n));
+        // Read the clock again: a frame that just arrived is newer than `now`, and `now - lastFrame` on unsigned
+        // numbers would then wrap around and look like a timeout.
+        now = millis();
         if (now - std::max(g_lastFrameMs, g_lastStreamStartMs) > kStreamWatchdogMs) {
             startSensorStream();
         }
     }
+
+    now = millis();  // Commands handled above are newer than the first reading (see step 3).
 
     // 4. Control step (~20 Hz command send, 300 ms deadman & sensor guard).
     if (g_mode == ControlMode::Manual || g_mode == ControlMode::Mapping) {
@@ -486,6 +631,8 @@ void loop() {
                 g_lastRecSentCount = g_recorder.count();
             }
         }
+    } else if (g_mode == ControlMode::DriveTest) {
+        stepDriveTest(now);
     } else if (g_mode == ControlMode::Mission && g_haveSensors && now - g_lastDriveSendMs >= 15) {
         const MissionOutput out = g_mission.step(g_odo.pose(), g_sensors);
         sendWheelsSafe(out.wheels, out.cleaningMotors);
@@ -540,7 +687,8 @@ void loop() {
     snap.freeHeapBytes = ESP.getFreeHeap();
     snap.minFreeHeapBytes = ESP.getMinFreeHeap();
     snap.wifiProbeOn = g_wifi.isConnected();
-    snap.driveTestActive = (g_mode == ControlMode::Mission);
+    snap.driveTestActive = (g_mode == ControlMode::Mission || g_mode == ControlMode::DriveTest);
+    snap.estopEngaged = g_estop.engaged();
     snap.modeLabel = g_server.isConnected() ? "SRV" : (g_direct.hasClient() ? "DIR" : g_wifi.ipAddress());
     snap.lastStatus = g_status;
     g_ui.render(snap);
