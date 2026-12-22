@@ -43,3 +43,6 @@ Thumbs.db
 *.key
 .env
 .env.*
+
+# NAS Docker secrets (deploy/docker): real env files never go into git, only the *.env.example files
+deploy/docker/*.env

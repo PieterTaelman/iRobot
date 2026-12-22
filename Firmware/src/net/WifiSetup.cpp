@@ -17,7 +17,7 @@ const char kSetupHtml[] = R"html(<!doctype html>
 <form method="POST" action="/save">
 <p>Wi-Fi SSID<br><input name="ssid" style="width:100%;padding:8px" required></p>
 <p>Wi-Fi Password<br><input name="wpass" type="password" style="width:100%;padding:8px"></p>
-<p>Server Host (Beelink LAN IP)<br><input name="shost" style="width:100%;padding:8px"></p>
+<p>Server Host (NAS LAN IP)<br><input name="shost" style="width:100%;padding:8px"></p>
 <p>Server Port<br><input name="sport" value="5180" style="width:100%;padding:8px"></p>
 <p>Robot ID (GUID)<br><input name="rid" style="width:100%;padding:8px"></p>
 <p>Robot API Key<br><input name="akey" style="width:100%;padding:8px"></p>

@@ -1,0 +1,26 @@
+# Keeps the build context small and stops Windows bin/obj folders from breaking the Linux restore.
+**/bin/
+**/obj/
+**/node_modules/
+**/dist/
+**/.angular/
+**/TestResults/
+**/coverage/
+**/playwright-report/
+**/test-results/
+**/screenshots/
+.git/
+.vs/
+.vscode/
+.idea/
+artifacts/
+azure-pipelines/
+deploy/
+Documentation/
+Firmware/
+Code/Tests/
+Code/Database/
+Code/Server/Irb.AppHost/
+Code/Server/Irb.RobotSimulator/
+**/*.user
+**/appsettings.Development.json
