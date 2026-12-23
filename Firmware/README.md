@@ -52,12 +52,25 @@ pio run -e core2_wifi -t upload
 
 - The first build makes a random password in `ota_password.txt` and puts it in the firmware. Git ignores the file. Only a
   computer with the same file can update the Core2. Lost it? Upload once with the cable.
-- The password never goes over the network: the computer signs a one-time number and the hash of the firmware with it.
+- The password itself is not sent: the computer signs a one-time number and the hash of the firmware with it. But it is
+  inside `firmware.bin`, which travels unencrypted over the home Wi-Fi. So keep that file private, and do not publish it.
 - The robot must stand still. The Core2 refuses the update while the robot moves, cleans or records, and refuses drive
   commands until the update is done.
 - A new version must stay on the Wi-Fi for 30 seconds. If it does not within 3 minutes, or it restarts before that, the
   Core2 goes back to the previous version.
 - It works over plain HTTP on port 80, so not when a TLS certificate is stored on the Core2.
+
+### From the app
+
+The robot page in the web app sends the same update, through the server. The Core2 needs no other firmware for it than
+for `core2_wifi`.
+
+1. Build with `pio run -e core2`.
+2. Open the robot page in the app and go to **Update the M5Stack**.
+3. Choose `Firmware/.pio/build/core2/firmware.bin` and fill in the password from `Firmware/ota_password.txt`.
+4. Tap **Install update** and wait until the app says that the new version works.
+
+The app refuses a file that was built with another password: after such an update only the cable would still work.
 
 ## Screen in the web app
 

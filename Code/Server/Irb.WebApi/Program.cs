@@ -32,6 +32,7 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
 builder.Services.AddSingleton<RobotGateway>();
 builder.Services.AddSingleton<IRobotGateway>(sp => sp.GetRequiredService<RobotGateway>());
+builder.Services.AddSingleton<IRobotFirmwareClient, RobotFirmwareClient>();
 
 builder.Services
     .AddControllers()

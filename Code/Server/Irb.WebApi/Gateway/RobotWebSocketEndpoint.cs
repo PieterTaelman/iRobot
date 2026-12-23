@@ -105,7 +105,7 @@ public static class RobotWebSocketEndpoint
         }
 
         var connectedAt = timeProvider.GetUtcNow();
-        var session = gateway.Register(robot.Id, socket);
+        var session = gateway.Register(robot.Id, socket, context.Connection.RemoteIpAddress);
         stateCache.MarkConnected(robot.Id, fwVersion, robotMapVersion, connectedAt);
 
         using (var scope = services.CreateScope())
