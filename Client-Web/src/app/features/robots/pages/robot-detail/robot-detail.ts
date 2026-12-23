@@ -17,13 +17,14 @@ import { MessageService } from '@openng/optimus-ui/api';
 import { ButtonModule } from '@openng/optimus-ui/button';
 import { InputNumberModule } from '@openng/optimus-ui/inputnumber';
 import { InputTextModule } from '@openng/optimus-ui/inputtext';
+import { RobotScreenView } from '../../components/robot-screen-view';
 import { RobotsStore } from '../../data-access/robots-store';
 import { robotsPageEvents } from '../../data-access/robots.events';
 
 @Component({
   selector: 'irb-robot-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, RouterLink, ButtonModule, InputTextModule, InputNumberModule],
+  imports: [ReactiveFormsModule, RouterLink, ButtonModule, InputTextModule, InputNumberModule, RobotScreenView],
   templateUrl: './robot-detail.html',
 })
 export class RobotDetail {

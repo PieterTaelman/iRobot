@@ -1,194 +1,393 @@
 #include "Core2Ui.h"
 
 #include <M5Unified.h>
+#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 
 namespace irb {
 
+using touchui::Action;
+using touchui::Button;
+using touchui::Page;
+using touchui::Rect;
+
 namespace {
 
-constexpr uint8_t kScreenCount = 3;
-constexpr uint8_t kTestCount = 3;
-constexpr uint32_t kMinHeapTargetBytes = 120u * 1024u;
-constexpr int32_t kLineLeft = 4;
-constexpr int32_t kLineTop = 6;
-constexpr int32_t kLineHeight = 23;
-constexpr int32_t kLineWidth = 312;
+// RGB888 colors.
+constexpr uint32_t kBlack = 0x000000u;
+constexpr uint32_t kWhite = 0xFFFFFFu;
+constexpr uint32_t kGrey = 0xA8B0B8u;
+constexpr uint32_t kPanel = 0x26323Cu;
+constexpr uint32_t kDisabledText = 0x6C7880u;
+constexpr uint32_t kBlue = 0x1565C0u;
+constexpr uint32_t kPressed = 0x4FA3F7u;
+constexpr uint32_t kGreen = 0x43D17Au;
+constexpr uint32_t kAmber = 0xFFB300u;
+constexpr uint32_t kRed = 0xD01818u;
+constexpr uint32_t kDarkRed = 0x5A0C0Cu;
 
-const char* testName(uint8_t index) {
-    switch (index) {
-        case 0: return "Beep test (Safe)";
-        case 1: return "Drive 1.0 m (Safe)";
-        case 2: return "OI Reset (7)";
-        default: return "?";
+constexpr Rect kBatteryBar{12, 102, 112, 16};
+
+// Places on a page for the mirror. A button takes three: the shape and two lines of text.
+enum Key : uint8_t {
+    kKeyTab = 0,  // three tabs, two places each
+    kKeyButton = 10,
+    kKeyStop = 30,
+    kKeyTitle = 40,
+    kKeyDetail,
+    kKeyBatteryOutline,
+    kKeyBatteryFill,
+    kKeyRelease,
+    kKeyReleaseOutline,
+    kKeyReleaseProgress,
+    kKeyReleaseLabel,
+    kKeySlot = 100,
+};
+
+std::string format(const char* pattern, ...) __attribute__((format(printf, 1, 2)));
+std::string format(const char* pattern, ...) {
+    char text[96];
+    va_list args;
+    va_start(args, pattern);
+    vsnprintf(text, sizeof(text), pattern, args);
+    va_end(args);
+    return text;
+}
+
+void setFont(int size) {
+    if (size == 2) {
+        M5.Display.setFont(&fonts::FreeSansBold24pt7b);
+    } else if (size == 1) {
+        M5.Display.setFont(&fonts::FreeSansBold12pt7b);
+    } else {
+        M5.Display.setFont(&fonts::Font2);
     }
 }
 
-SpikeAction testAction(uint8_t index) {
-    switch (index) {
-        case 0: return SpikeAction::BeepTest;
-        case 1: return SpikeAction::DriveOneMeter;
-        case 2: return SpikeAction::SendReset;
-        default: return SpikeAction::None;
-    }
-}
+bool isTab(Page page) { return page == Page::Home || page == Page::Details || page == Page::Tests; }
 
 }  // namespace
 
 void Core2Ui::begin() {
     auto cfg = M5.config();
     M5.begin(cfg);
-    M5.Display.setRotation(1);  // 320 x 240 landscape, touch circles A/B/C at the bottom
-    M5.Display.fillScreen(TFT_BLACK);
-    M5.Display.setFont(&fonts::Font2);
-    M5.Display.setTextSize(1);
+    // Keep the rotation the library picks for this board: 320 x 240 landscape with the printed circles at the bottom.
+    // On this Core2 setRotation(1) is portrait.
+    fillPage(kBlack);
 }
 
-void Core2Ui::pollButtons(bool& emergencyStopRequested, SpikeAction& actionRequested) {
-    emergencyStopRequested = false;
-    actionRequested = SpikeAction::None;
+void Core2Ui::fillPage(uint32_t color) {
+    M5.Display.fillScreen(color);
+    mirror_.clear(color);
+}
 
+void Core2Ui::fill(uint8_t key, const Rect& r, uint32_t color, int radius) {
+    if (radius > 0) {
+        M5.Display.fillRoundRect(r.x, r.y, r.w, r.h, radius, color);
+    } else if (r.w > 0) {
+        M5.Display.fillRect(r.x, r.y, r.w, r.h, color);
+    }
+    mirror_.set(key, {ScreenMirror::Kind::Fill, r.x, r.y, r.w, r.h, radius, color, ""});
+}
+
+void Core2Ui::outline(uint8_t key, const Rect& r, uint32_t color) {
+    M5.Display.drawRect(r.x, r.y, r.w, r.h, color);
+    mirror_.set(key, {ScreenMirror::Kind::Outline, r.x, r.y, r.w, r.h, 0, color, ""});
+}
+
+void Core2Ui::centered(uint8_t key, const char* text, int x, int y, int size, uint32_t color, uint32_t background) {
+    setFont(size);
+    M5.Display.setTextDatum(middle_center);
+    M5.Display.setTextPadding(0);
+    M5.Display.setTextColor(color, background);
+    M5.Display.drawString(text, x, y);
+    mirror_.set(key, {ScreenMirror::Kind::TextCenter, x, y, static_cast<int>(M5.Display.textWidth(text)), size, 0,
+                      color, text});
+}
+
+/// One or two lines of text on a filled button.
+void Core2Ui::drawButton(uint8_t key, const Rect& r, const char* line1, const char* line2, uint32_t color,
+                         uint32_t textColor) {
+    fill(key, r, color, 8);
+    const int cx = r.x + r.w / 2;
+    const int cy = r.y + r.h / 2;
+    centered(key + 1, line1, cx, line2 ? cy - 14 : cy, 1, textColor, color);
+    if (line2) centered(key + 2, line2, cx, cy + 14, 1, textColor, color);
+}
+
+Action Core2Ui::poll(const touchui::Status& status) {
     M5.update();
 
-    // Emergency stop (wheels + motors off, Passive): circle A, the side power button, or any touch on the screen.
-    // The PMIC reports a power button click on release, so touch is the fastest way to stop.
-    if (M5.BtnA.wasPressed() || M5.BtnPWR.wasClicked() || M5.BtnPWR.wasHold()) {
-        emergencyStopRequested = true;
-    }
-    for (size_t i = 0; i < M5.Touch.getCount(); ++i) {
+    touchui::TouchPoint points[5];
+    size_t count = 0;
+    for (size_t i = 0; i < M5.Touch.getCount() && count < 5; ++i) {
         const auto touch = M5.Touch.getDetail(i);
-        // Rows from 240 down are the A/B/C circles below the visible screen.
-        if (touch.wasPressed() && touch.y < M5.Display.height()) {
-            emergencyStopRequested = true;
+        if (touch.isPressed()) {
+            points[count++] = {touch.x, touch.y, touch.wasPressed()};
         }
     }
+    const Action action = touch_.update(points, count, status, millis());
 
-    if (M5.BtnC.pressedFor(1000)) {
-        if (!btnCHoldHandled_) {
-            btnCHoldHandled_ = true;
-            actionRequested = SpikeAction::ReleaseEStop;
-            return;
-        }
-    } else {
-        btnCHoldHandled_ = false;
+    // The PMIC reports a power button click on release, so touch is the fastest way to stop.
+    if (M5.BtnPWR.wasClicked() || M5.BtnPWR.wasHold()) {
+        return Action::Stop;
     }
+    return action;
+}
 
-    // Screen 2 (Spike Tests): hold B to run selected test; short click cycles test / switches screens.
-    if (screen_ == 2) {
-        if (M5.BtnB.pressedFor(600) && !btnBHoldHandled_) {
-            btnBHoldHandled_ = true;
-            actionRequested = testAction(selectedTest_);
-            return;
-        }
-        if (M5.BtnB.wasReleased()) {
-            if (!btnBHoldHandled_) {
-                if (selectedTest_ + 1 < kTestCount) {
-                    ++selectedTest_;
-                } else {
-                    selectedTest_ = 0;
-                    screen_ = 0;
-                }
-            }
-            btnBHoldHandled_ = false;
-        }
-    } else if (M5.BtnB.wasPressed()) {
-        screen_ = static_cast<uint8_t>((screen_ + 1) % kScreenCount);
-        selectedTest_ = 0;
-        btnBHoldHandled_ = false;
+void Core2Ui::drawText(size_t slot, int x, int y, int width, int size, uint32_t color, uint32_t background,
+                       const std::string& text) {
+    Slot& s = slots_[slot];
+    if (s.text == text && s.color == color) {
+        return;
+    }
+    s.text = text;
+    s.color = color;
+
+    setFont(size);
+    std::string fitted = text;
+    while (!fitted.empty() && M5.Display.textWidth(fitted.c_str()) > width) {
+        fitted.pop_back();
+    }
+    // The padding clears what is left of a longer previous text, so no full-screen wipe is needed.
+    M5.Display.setTextDatum(top_left);
+    M5.Display.setTextColor(color, background);
+    M5.Display.setTextPadding(width);
+    M5.Display.drawString(fitted.c_str(), x, y);
+    mirror_.set(static_cast<uint8_t>(kKeySlot + slot),
+                {ScreenMirror::Kind::TextLeft, x, y, static_cast<int>(M5.Display.textWidth(fitted.c_str())), size, 0,
+                 color, fitted});
+}
+
+void Core2Ui::drawTabs() {
+    const struct {
+        const Rect& rect;
+        const char* name;
+        Page page;
+        Button button;
+    } tabs[] = {
+        {touchui::kTabHome, "Home", Page::Home, Button::TabHome},
+        {touchui::kTabDetails, "Details", Page::Details, Button::TabDetails},
+        {touchui::kTabTests, "Tools", Page::Tests, Button::TabTests},
+    };
+    uint8_t key = kKeyTab;
+    for (const auto& tab : tabs) {
+        const bool selected = touch_.page() == tab.page;
+        const uint32_t color = touch_.pressed() == tab.button ? kPressed : selected ? kBlue : kPanel;
+        fill(key, tab.rect, color);
+        centered(key + 1, tab.name, tab.rect.x + tab.rect.w / 2, tab.rect.y + tab.rect.h / 2, 1,
+                 selected ? kWhite : kGrey, color);
+        key += 2;
     }
 }
 
-void Core2Ui::drawLine(size_t row, uint32_t color, const char* format, ...) {
-    char text[96];
-    va_list args;
-    va_start(args, format);
-    vsnprintf(text, sizeof(text), format, args);
-    va_end(args);
+void Core2Ui::drawButtons() {
+    const Page page = touch_.page();
+    const Button pressed = touch_.pressed();
+    if (page == Page::Tests) {
+        const bool ready = touch_.testsReady();
+        const uint32_t color = ready ? kWhite : kDisabledText;
+        const auto colorOf = [&](Button b) { return !ready ? kPanel : pressed == b ? kPressed : kBlue; };
+        drawButton(kKeyButton, touchui::kBeep, "Beep", nullptr, colorOf(Button::Beep), color);
+        drawButton(kKeyButton + 3, touchui::kDrive, "Drive", "1 m", colorOf(Button::Drive), color);
+        drawButton(kKeyButton + 6, touchui::kReset, "Reset", "robot", colorOf(Button::Reset), color);
+        drawButton(kKeyButton + 9, touchui::kWifi, "Wi-Fi", "setup", pressed == Button::Wifi ? kPressed : kBlue, kWhite);
+    } else if (page == Page::ConfirmDrive || page == Page::ConfirmReset || page == Page::ConfirmWifi) {
+        drawButton(kKeyButton, touchui::kCancel, "Cancel", nullptr, pressed == Button::Cancel ? kPressed : kPanel, kWhite);
+        const char* label = page == Page::ConfirmDrive ? "Drive" : page == Page::ConfirmReset ? "Reset" : "Restart";
+        drawButton(kKeyButton + 3, touchui::kConfirm, label, nullptr, pressed == Button::Confirm ? kPressed : kBlue,
+                   kWhite);
+    }
+}
 
-    Line& line = lines_[row];
-    if (line.text == text && line.color == color) {
+void Core2Ui::drawFrame(const UiSnapshot& snap) {
+    const Page page = touch_.page();
+    slots_.fill({});
+    drawnBattery_ = -1;
+    drawnReleaseWidth_ = 0;
+
+    if (page == Page::Moving) {
+        fillPage(kRed);
+        centered(kKeyTitle, "STOP", 160, 112, 2, kWhite, kRed);
+        centered(kKeyDetail, "Touch anywhere", 160, 170, 1, kWhite, kRed);
         return;
     }
-    line.text = text;
-    line.color = color;
+    if (page == Page::Stopped) {
+        fillPage(kDarkRed);
+        centered(kKeyTitle, "STOPPED", 160, 40, 2, kWhite, kDarkRed);
+        drawReleaseButton(0);
+        return;
+    }
 
-    // The padding clears what is left of a longer previous text, so no full-screen wipe is needed.
-    M5.Display.setTextColor(color, static_cast<uint32_t>(TFT_BLACK));
-    M5.Display.setTextPadding(kLineWidth);
-    M5.Display.drawString(text, kLineLeft, kLineTop + static_cast<int32_t>(row) * kLineHeight);
+    fillPage(kBlack);
+    if (isTab(page)) {
+        drawTabs();
+    } else {
+        const char* title = "Restart the robot?";
+        const char* detail = "The connection drops for a moment.";
+        if (page == Page::ConfirmDrive) {
+            title = "Drive 1 metre forward?";
+            detail = "Clear the floor first.";
+        } else if (page == Page::ConfirmWifi) {
+            title = snap.wifiSetup ? "Leave Wi-Fi setup?" : "Open Wi-Fi setup?";
+            detail = snap.wifiSetup ? "Restarts and tries the saved Wi-Fi." : "Restarts. Saved settings are kept.";
+        }
+        centered(kKeyTitle, title, 160, 34, 1, kWhite, kBlack);
+        centered(kKeyDetail, detail, 160, 70, 0, kGrey, kBlack);
+    }
+    drawButtons();
+    fill(kKeyStop, {0, touchui::kStopBar.y, 320, 60}, kRed, 8);
+    centered(kKeyStop + 1, "STOP", 160, touchui::kStopBar.y + 30, 2, kWhite, kRed);
+}
+
+void Core2Ui::drawReleaseButton(int percent) {
+    const Rect& r = touchui::kRelease;
+    const int width = r.w * percent / 100;
+    if (percent == 0) {
+        fill(kKeyRelease, r, kPanel);
+        outline(kKeyReleaseOutline, r, kWhite);
+    } else if (width > drawnReleaseWidth_) {
+        M5.Display.fillRect(r.x + drawnReleaseWidth_, r.y, width - drawnReleaseWidth_, r.h, kBlue);
+    }
+    mirror_.set(kKeyReleaseProgress, {ScreenMirror::Kind::Fill, r.x, r.y, width, r.h, 0, kBlue, ""});
+    drawnReleaseWidth_ = width;
+    // No text background, so the label stays readable on top of the progress fill.
+    setFont(1);
+    M5.Display.setTextDatum(middle_center);
+    M5.Display.setTextPadding(0);
+    M5.Display.setTextColor(kWhite);
+    static const char* const kLabel = "Hold to release";
+    M5.Display.drawString(kLabel, r.x + r.w / 2, r.y + r.h / 2);
+    mirror_.set(kKeyReleaseLabel, {ScreenMirror::Kind::TextCenter, r.x + r.w / 2, r.y + r.h / 2,
+                                   static_cast<int>(M5.Display.textWidth(kLabel)), 1, 0, kWhite, kLabel});
+}
+
+void Core2Ui::drawHome(const UiSnapshot& snap) {
+    const bool known = snap.haveSensors && snap.sensors.capacity > 0;
+    const int battery = known ? std::min(100, static_cast<int>(snap.sensors.charge * 100u / snap.sensors.capacity)) : 0;
+    const uint32_t batteryColor = !known ? kGrey : battery <= 20 ? kAmber : kGreen;
+
+    drawText(0, 12, 54, 126, 2, batteryColor, kBlack, known ? format("%d%%", battery) : "--%");
+    if (drawnBattery_ != battery) {
+        drawnBattery_ = battery;
+        const Rect& b = kBatteryBar;
+        const int level = (b.w - 4) * battery / 100;
+        outline(kKeyBatteryOutline, b, kGrey);
+        fill(kKeyBatteryFill, {b.x + 2, b.y + 2, level, b.h - 4}, batteryColor);
+        M5.Display.fillRect(b.x + 2 + level, b.y + 2, b.w - 4 - level, b.h - 4, kBlack);
+    }
+    drawText(1, 12, 124, 126, 0, kGrey, kBlack,
+             snap.haveSensors ? chargingStateName(snap.sensors.chargingState) : "Battery");
+
+    const char* robot = "Not connected";
+    uint32_t robotColor = kAmber;
+    if (!snap.usbReady) {
+        robot = "No USB module";
+    } else if (snap.cdcMounted && snap.haveSensors) {
+        robot = "Connected";
+        robotColor = kGreen;
+    } else if (snap.cdcMounted) {
+        robot = "No data (asleep?)";
+    } else if (snap.usbAttached) {
+        robot = "Unknown USB device";
+    }
+    drawText(2, 148, 54, 168, 0, kGrey, kBlack, "Robot");
+    drawText(3, 148, 70, 168, 0, robotColor, kBlack, robot);
+    drawText(4, 148, 92, 168, 0, kGrey, kBlack, "Wi-Fi");
+    drawText(5, 148, 108, 168, 0, snap.wifiConnected ? kGreen : kAmber, kBlack,
+             snap.wifiConnected ? snap.ipAddress : snap.wifiSetup ? "Not set up" : "Connecting...");
+    drawText(6, 148, 130, 168, 0, kGrey, kBlack, "Controlled by: " + snap.controlledBy);
+
+    if (snap.wifiSetup) {
+        drawText(7, 8, 156, 304, 0, kAmber, kBlack, "Setup: join IRobot-setup, open " + snap.ipAddress);
+    } else {
+        drawText(7, 8, 156, 304, 0, kWhite, kBlack, snap.lastStatus);
+    }
+}
+
+/// The robot's USB port only wakes up when the module gives it 5 V, which comes from the Core2.
+void Core2Ui::checkPower(uint32_t now) {
+    if (!power_.empty() && now - lastPowerMs_ < 2000) return;
+    lastPowerMs_ = now;
+    // M5Unified turns the output on at the start, but skips that when the battery seems empty.
+    const bool on = M5.Power.getExtOutput() || M5.Power.setExtOutput(true);
+    const std::string power = format("M5 battery: %.2f V   5 V output: %s", M5.Power.getBatteryVoltage() / 1000.0f,
+                                     on ? "on" : "OFF");
+    if (power_.empty() || !on) Serial.printf("[power] %s\r\n", power.c_str());
+    power_ = power;
+}
+
+void Core2Ui::drawDetails(const UiSnapshot& snap) {
+    const SensorData& s = snap.sensors;
+    const auto row = [this](size_t slot, uint32_t color, const std::string& text) {
+        drawText(slot, 8, 50 + static_cast<int>(slot) * 18, 304, 0, color, kBlack, text);
+    };
+    if (snap.haveSensors) {
+        const bool bump = (s.bumpsWheeldrops & 0x03) != 0;
+        const bool drop = (s.bumpsWheeldrops & 0x0C) != 0;
+        const bool cliff = s.cliffLeft || s.cliffFrontLeft || s.cliffFrontRight || s.cliffRight;
+        row(0, bump || drop || cliff ? kAmber : kWhite,
+            format("Bump: %s   Wheel drop: %s   Cliff: %s", bump ? "YES" : "no", drop ? "YES" : "no",
+                   cliff ? "YES" : "no"));
+        row(1, kWhite, format("Mode: %s   %.2f V   %d mA", oiModeName(s.oiMode), s.voltage / 1000.0f, s.current));
+        row(2, kWhite, format("Encoders: L %u   R %u", s.leftEncoder, s.rightEncoder));
+    } else {
+        row(0, kGrey, "No sensor data from the robot yet");
+        row(1, kWhite, power_);
+        row(2, kGrey, " ");
+    }
+    row(3, kWhite, format("X %.0f   Y %.0f   Driven %.0f mm", snap.pose.x, snap.pose.y, snap.travelledMm));
+    row(4, kWhite, format("Frames/s: %.1f   Errors: %lu", snap.fps, static_cast<unsigned long>(snap.checksumErrors)));
+    row(5, kWhite, format("Heap: %lu KB (min %lu)", static_cast<unsigned long>(snap.freeHeapBytes / 1024u),
+                          static_cast<unsigned long>(snap.minFreeHeapBytes / 1024u)));
+    row(6, kWhite, !snap.usbReady      ? std::string("USB: module not found")
+                   : snap.usbAttached ? format("USB: %04X:%04X %s", snap.vid, snap.pid, snap.cdcMounted ? "OK" : "no serial")
+                   : snap.usbDeviceSeen ? std::string("USB: device found, no answer yet")
+                                        : std::string("USB: nothing on the cable"));
 }
 
 void Core2Ui::render(const UiSnapshot& snap) {
     const uint32_t now = millis();
-    if (now - lastDrawMs_ < 150) {
+    if (!snap.haveSensors) checkPower(now);
+    const Page page = touch_.page();
+    const Button pressed = touch_.pressed();
+    const bool newPage = !drawnOnce_ || page != drawnPage_;
+    // Page changes and button presses show at once; values refresh about 7 times per second.
+    if (!newPage && pressed == drawnPressed_ && now - lastDrawMs_ < 150) {
         return;
     }
     lastDrawMs_ = now;
 
-    if (drawnScreen_ != screen_) {
-        drawnScreen_ = screen_;
-        lines_.fill({});
-        M5.Display.fillScreen(TFT_BLACK);
+    // No startWrite() around this: the USB module must get its turn on the shared SPI bus between the shapes.
+    if (newPage) {
+        drawFrame(snap);
+    } else if (pressed != drawnPressed_ || touch_.testsReady() != drawnReady_) {
+        if (isTab(page)) drawTabs();
+        drawButtons();
     }
+    drawnOnce_ = true;
+    drawnPage_ = page;
+    drawnPressed_ = pressed;
+    drawnReady_ = touch_.testsReady();
 
-    drawLine(0, snap.driveTestActive ? TFT_YELLOW : TFT_CYAN, "IRobot [%u/%u] %s", screen_ + 1, kScreenCount,
-             snap.modeLabel.c_str());
-
-    if (screen_ == 0) {
-        // Overview: USB, OI mode, Battery, FPS, Heap watermark
-        const uint32_t usbColor = snap.cdcMounted ? TFT_GREEN : TFT_ORANGE;
-        if (!snap.usbReady) {
-            drawLine(1, usbColor, "USB: MAX3421E INIT FAILED");
-        } else if (snap.cdcMounted) {
-            drawLine(1, usbColor, "USB: CDC %04X:%04X OK", snap.vid, snap.pid);
-        } else if (snap.usbAttached) {
-            drawLine(1, usbColor, "USB: Dev %04X:%04X (no CDC)", snap.vid, snap.pid);
-        } else {
-            drawLine(1, usbColor, "USB: waiting for Roomba...");
+    switch (page) {
+        case Page::Home: drawHome(snap); break;
+        case Page::Details: drawDetails(snap); break;
+        case Page::Tests:
+            drawText(0, 8, 154, 304, 0, kWhite, kBlack, snap.lastStatus);
+            break;
+        case Page::Moving:
+            drawText(0, 8, 14, 304, 1, kWhite, kRed, snap.activity);
+            break;
+        case Page::Stopped: {
+            drawText(0, 20, 84, 280, 0, kWhite, kDarkRed, snap.lastStatus);
+            const int percent = touch_.releasePercent(now);
+            if (percent > 0 || drawnReleaseWidth_ > 0) drawReleaseButton(percent);
+            break;
         }
-
-        if (snap.haveSensors) {
-            const int pct = snap.sensors.capacity > 0
-                                ? static_cast<int>((snap.sensors.charge * 100u) / snap.sensors.capacity)
-                                : 0;
-            drawLine(2, TFT_WHITE, "OI: %s  Bat: %d%% %.2fV", oiModeName(snap.sensors.oiMode), pct,
-                     snap.sensors.voltage / 1000.0f);
-            drawLine(3, TFT_WHITE, "FPS: %.1f  Err: %lu", snap.fps, static_cast<unsigned long>(snap.checksumErrors));
-        } else {
-            drawLine(2, TFT_WHITE, "OI: no packet 100 yet");
-            drawLine(3, TFT_WHITE, " ");
-        }
-
-        const bool heapOk = snap.freeHeapBytes >= kMinHeapTargetBytes;
-        drawLine(4, heapOk ? TFT_GREEN : TFT_RED, "Heap: %lu KB (min %lu KB) WiFi:%s",
-                 static_cast<unsigned long>(snap.freeHeapBytes / 1024u),
-                 static_cast<unsigned long>(snap.minFreeHeapBytes / 1024u), snap.wifiProbeOn ? "ON" : "OFF");
-        drawLine(6, TFT_LIGHTGREY, "%s", snap.lastStatus.c_str());
-    } else if (screen_ == 1) {
-        // Sensors + Odometry
-        const auto& s = snap.sensors;
-        const bool bump = (s.bumpsWheeldrops & 0x03) != 0;
-        const bool drop = (s.bumpsWheeldrops & 0x0C) != 0;
-        const bool cliff = s.cliffLeft || s.cliffFrontLeft || s.cliffFrontRight || s.cliffRight;
-
-        drawLine(1, TFT_WHITE, "Bump:%s  Drop:%s  Cliff:%s", bump ? "YES" : "no", drop ? "YES" : "no",
-                 cliff ? "YES" : "no");
-        drawLine(2, TFT_WHITE, "Enc L:%u  R:%u", s.leftEncoder, s.rightEncoder);
-        drawLine(3, TFT_WHITE, "Pose X:%.0f Y:%.0f mm", snap.pose.x, snap.pose.y);
-        drawLine(4, TFT_WHITE, "Dist: %.0f mm  Cur: %d mA", snap.travelledMm, s.current);
-        drawLine(5, TFT_WHITE, "Chg: %s", chargingStateName(s.chargingState));
-    } else {
-        // Phase 2 Spike Tests
-        for (uint8_t i = 0; i < kTestCount; ++i) {
-            const bool selected = i == selectedTest_;
-            drawLine(1 + i, selected ? TFT_YELLOW : TFT_LIGHTGREY, "%s %s", selected ? ">" : " ", testName(i));
-        }
-        drawLine(6, TFT_CYAN, "%s", snap.lastStatus.c_str());
+        default: break;
     }
-
-    drawLine(8, TFT_RED, snap.estopEngaged ? "STOPPED - hold C to release" : "TOUCH SCREEN = STOP");
-    drawLine(9, TFT_LIGHTGREY, screen_ == 2 ? "B: next   hold B: run" : "B: next screen");
 }
 
 void Core2Ui::beepOk() {
@@ -197,6 +396,10 @@ void Core2Ui::beepOk() {
 
 void Core2Ui::beepError() {
     M5.Speaker.tone(600, 180);
+}
+
+void Core2Ui::beepClick() {
+    M5.Speaker.tone(2400, 15);
 }
 
 }  // namespace irb

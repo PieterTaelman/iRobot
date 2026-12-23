@@ -9,6 +9,7 @@ import {
   RecordingPointsEvent,
   RobotConnectionEvent,
   RobotLogEvent,
+  RobotScreenEvent,
   RobotTelemetryEvent,
   RunStatusChangedEvent,
   normalizeGeoPoints,
@@ -38,6 +39,7 @@ export class RobotHub {
   private readonly recordingPoints$ = new Subject<RecordingPointsEvent>();
   private readonly recordingClosed$ = new Subject<RecordingClosedEvent>();
   private readonly robotEvent$ = new Subject<RobotLogEvent>();
+  private readonly robotScreen$ = new Subject<RobotScreenEvent>();
   private connection?: HubConnection;
 
   readonly state = signal<HubConnectionState>(HubConnectionState.Disconnected);
@@ -49,6 +51,7 @@ export class RobotHub {
   readonly recordingPoints: Observable<RecordingPointsEvent> = this.recordingPoints$.asObservable();
   readonly recordingClosed: Observable<RecordingClosedEvent> = this.recordingClosed$.asObservable();
   readonly robotEvent: Observable<RobotLogEvent> = this.robotEvent$.asObservable();
+  readonly robotScreen: Observable<RobotScreenEvent> = this.robotScreen$.asObservable();
 
   constructor() {
     inject(DestroyRef).onDestroy(() => void this.connection?.stop());
@@ -87,6 +90,7 @@ export class RobotHub {
       }),
     );
     this.connection.on('robotEvent', (event: RobotLogEvent) => this.robotEvent$.next(event));
+    this.connection.on('robotScreen', (event: RobotScreenEvent) => this.robotScreen$.next(event));
 
     this.connection.onreconnecting(() => this.state.set(HubConnectionState.Reconnecting));
     this.connection.onreconnected(() => this.state.set(HubConnectionState.Connected));

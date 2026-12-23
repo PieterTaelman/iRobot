@@ -49,6 +49,29 @@ bool MapStore::saveConfig(const DeviceConfig& cfg) {
     return true;
 }
 
+bool MapStore::requestSetup() {
+    Preferences prefs;
+    if (!prefs.begin(kPrefsNamespace, false)) {
+        return false;
+    }
+    const bool ok = prefs.putBool("setup", true) > 0;
+    prefs.end();
+    return ok;
+}
+
+bool MapStore::takeSetupRequest() {
+    Preferences prefs;
+    if (!prefs.begin(kPrefsNamespace, false)) {
+        return false;
+    }
+    const bool requested = prefs.getBool("setup", false);
+    if (requested) {
+        prefs.remove("setup");
+    }
+    prefs.end();
+    return requested;
+}
+
 bool MapStore::saveTlsCert(const std::string& certPem, const std::string& keyPem) {
     Preferences prefs;
     if (!prefs.begin(kPrefsNamespace, false)) {

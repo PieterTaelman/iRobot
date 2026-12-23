@@ -21,6 +21,7 @@ public sealed class RobotHub(ISender sender) : Hub
     public const string RecordingPointsEvent = "recordingPoints";
     public const string RecordingClosedEvent = "recordingClosed";
     public const string RobotEventMessage = "robotEvent";
+    public const string RobotScreenEvent = "robotScreen";
 
     public Task SendDrive(Guid robotId, int left, int right, int seq) =>
         sender.Send(new SendDriveCommand(robotId, left, right, seq), Context.ConnectionAborted).AsTask();

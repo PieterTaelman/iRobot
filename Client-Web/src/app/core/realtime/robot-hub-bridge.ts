@@ -21,5 +21,6 @@ export const RobotHubBridge = signalStore(
     recordingPoints$: hub.recordingPoints.pipe(map((event) => robotHubEvents.recordingPoints(event))),
     recordingClosed$: hub.recordingClosed.pipe(map((event) => robotHubEvents.recordingClosed(event))),
     robotEvent$: hub.robotEvent.pipe(map((event) => robotHubEvents.robotEvent(event))),
+    robotScreen$: hub.robotScreen.pipe(map((event) => robotHubEvents.robotScreen(event))),
   })),
 );

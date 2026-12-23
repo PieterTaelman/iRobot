@@ -30,20 +30,24 @@
 #include "Protocol.h"
 #include "Recorder.h"
 #include "Sensors.h"
+#include "TouchScreen.h"
 #include "link/Max3421Link.h"
 #include "net/DirectServer.h"
 #include "net/ServerLink.h"
 #include "net/WifiSetup.h"
+#include "net/WifiUpdate.h"
 #include "store/MapStore.h"
 #include "ui/Core2Ui.h"
 
 namespace {
 
-constexpr const char* kFirmwareVersion = "0.7.0";
+constexpr const char* kFirmwareVersion = "0.8.0";
 constexpr uint32_t kStreamWatchdogMs = 3000;
 constexpr uint32_t kSensorTimeoutMs = 300;
 constexpr uint32_t kManualDeadmanMs = 300;
 constexpr uint32_t kTelemetryIntervalMs = 100;  // 10 Hz
+constexpr uint32_t kTrialWifiMs = 30000;    // a new version must stay on the Wi-Fi this long
+constexpr uint32_t kTrialLimitMs = 180000;  // or the previous version comes back
 
 constexpr uint32_t kDriveTestTimeoutMs = 10000;
 constexpr int kDriveTestSpeedMmPerSec = 150;
@@ -62,10 +66,12 @@ irb::DeviceConfig g_cfg;
 irb::WifiSetup g_wifi;
 irb::DirectServer g_direct;
 irb::ServerLink g_server;
+irb::UpdateLock g_update;
 
 OIStreamParser g_parser;
 BannerInfo g_banner;
 Odometry g_odo;
+touchui::MotionDetector g_motion;
 MapData g_map;
 MapRecorder g_recorder;
 Mission g_mission;
@@ -104,7 +110,7 @@ std::vector<Point> g_runTrail;
 double g_runDistanceMm = 0.0;
 Point g_lastTrailPt{};
 size_t g_lastRecSentCount = 0;
-std::string g_status = "Booting...";
+std::string g_status = "Starting...";
 
 void enqueueOutbound(const std::string& json) {
     if (!g_outboundQueue) return;
@@ -171,6 +177,7 @@ void onSensorFrame(const uint8_t* payload, size_t len) {
     g_haveSensors = true;
     const uint32_t now = millis();
     g_lastFrameMs = now;
+    g_motion.onEncoders(decoded.leftEncoder, decoded.rightEncoder, now);
 
     // Fuse the z-axis gyro when available to reduce wheel slip heading drift. The Core2 IMU sits in the battery
     // bottom: without that bottom (or an M5GO Bottom2) this falls back to wheel odometry.
@@ -185,10 +192,67 @@ void onSensorFrame(const uint8_t* payload, size_t len) {
     g_lastImuMs = now;
 }
 
+// The screen shows the full-screen stop page while this is true.
+bool robotMoving(uint32_t now) {
+    if (g_mode == ControlMode::Mission || g_mode == ControlMode::DriveTest || g_recorder.erasing() ||
+        g_lastSentWheels.left != 0 || g_lastSentWheels.right != 0) {
+        g_motion.markMoving(now);
+    }
+    return g_motion.moving(now);
+}
+
+const char* activityName() {
+    if (g_mode == ControlMode::Mission) return "Cleaning run";
+    if (g_mode == ControlMode::DriveTest) return "Drive test 1 m";
+    if (g_recorder.active()) return "Recording the map";
+    if (g_mode == ControlMode::Manual) return "Remote control";
+    return "Robot is moving";
+}
+
+bool updating() { return g_update.state() == irb::UpdateLock::State::Locked; }
+
+// The update writes flash, which pauses both cores for moments. So the robot must stand still and stay stopped.
+void handleUpdateRequest(bool moving) {
+    using State = irb::UpdateLock::State;
+    if (g_update.state() == State::Requested) {
+        if (moving || g_mode != ControlMode::Idle || g_recorder.active()) {
+            g_update.change(State::Requested, State::Denied);
+        } else if (g_update.change(State::Requested, State::Locked)) {
+            sendStopPassive("Updating over Wi-Fi, keep the power on");
+        }
+    } else if (g_update.change(State::Failed, State::None)) {
+        setStatus("Wi-Fi update not installed");
+    }
+}
+
+// A version that came over Wi-Fi is on trial: without Wi-Fi the next update could not get in either.
+void checkTrial(uint32_t now, bool moving) {
+    static bool trial = irb::WifiUpdate::onTrial();
+    static uint32_t offlineMs = 0;
+    if (!trial) return;
+    if (!g_wifi.isConnected()) offlineMs = now;
+    if (now - offlineMs >= kTrialWifiMs) {
+        trial = false;
+        irb::WifiUpdate::confirmRunningFirmware();
+        Serial.println("[update] New version approved");
+    } else if (now >= kTrialLimitMs && !moving && g_mode == ControlMode::Idle) {
+        sendStopPassive("Back to the previous version...");
+        delay(200);
+        ESP.restart();  // the bootloader does not start a version that was never approved twice
+    }
+}
+
 // The tests only start from standstill, so they never interrupt a run, a recording or manual driving.
+bool testsReady() {
+    return !updating() && !g_estop.engaged() && g_mode == ControlMode::Idle && !g_recorder.active() &&
+           g_link.isCdcMounted();
+}
+
 bool canStartTest() {
     if (g_estop.engaged()) {
-        setStatus("Test refused: hold C to release stop");
+        setStatus("Test refused: release the stop first");
+    } else if (updating()) {
+        setStatus("Test refused: update is running");
     } else if (g_mode != ControlMode::Idle || g_recorder.active()) {
         setStatus("Test refused: robot is busy");
     } else if (!g_link.isCdcMounted()) {
@@ -264,10 +328,14 @@ void stepDriveTest(uint32_t now) {
     }
 }
 
-void handleUiAction(irb::SpikeAction action) {
-    if (action == irb::SpikeAction::None) return;
+void handleUiAction(touchui::Action action) {
+    if (action == touchui::Action::None) return;
 
-    if (action == irb::SpikeAction::ReleaseEStop) {
+    if (action == touchui::Action::Click) {
+        g_ui.beepClick();
+        return;
+    }
+    if (action == touchui::Action::ReleaseStop) {
         if (g_estop.engaged()) {
             g_estop.release();
             setStatus("Stop released");
@@ -276,15 +344,29 @@ void handleUiAction(irb::SpikeAction action) {
         return;
     }
 
+    if (action == touchui::Action::WifiSetup) {
+        if (updating()) return;
+        // In setup mode the same button restarts without the request, which goes back to the saved Wi-Fi.
+        if (!g_wifi.isApMode() && !g_store.requestSetup()) {
+            setStatus("Could not open Wi-Fi setup");
+            g_ui.beepError();
+            return;
+        }
+        sendStopPassive("Restarting...");
+        delay(200);
+        ESP.restart();
+    }
+
+    // For a refused test this sets the reason on the screen.
     if (!canStartTest()) return;
     switch (action) {
-        case irb::SpikeAction::BeepTest:
+        case touchui::Action::BeepTest:
             runBeepTest();
             break;
-        case irb::SpikeAction::DriveOneMeter:
+        case touchui::Action::DriveOneMeter:
             startDriveTest();
             break;
-        case irb::SpikeAction::SendReset:
+        case touchui::Action::SendReset:
             sendStopPassive("Sending OI Reset (7)...");
             g_link.write({OI::PauseStream, 0});
             delay(50);
@@ -303,8 +385,9 @@ void handleInboundMessage(const std::string& json) {
         return;
     }
 
-    if (g_estop.engaged() && EStopLatch::startsMotion(msg.type)) {
-        const std::string reason = "Emergency stop is active: release it on the robot";
+    if ((g_estop.engaged() || updating()) && EStopLatch::startsMotion(msg.type)) {
+        const std::string reason = updating() ? "A firmware update is running"
+                                              : "Emergency stop is active: release it on the robot";
         if (msg.type == proto::InboundType::RunStart) {
             // The server waits for an answer to run.start.
             enqueueOutbound(proto::encodeRunFinished(msg.runId, true, reason, 0, 0, 0, {}));
@@ -315,7 +398,7 @@ void handleInboundMessage(const std::string& json) {
 
     switch (msg.type) {
         case proto::InboundType::Drive:
-            if (!g_estop.allowDrive({msg.left, msg.right}, millis())) break;
+            if (!g_estop.allowDrive({msg.left, msg.right}, millis()) || updating()) break;
             if (g_mode == ControlMode::Mission) {
                 g_mission.abort("Manual override");
             }
@@ -338,9 +421,13 @@ void handleInboundMessage(const std::string& json) {
             break;
 
         case proto::InboundType::Dock:
-            sendStopPassive("Seek dock");
             if (g_link.isCdcMounted()) {
+                sendStopPassive("Seek dock");
                 g_link.write({OI::SeekDock});
+            } else {
+                // Nothing is kept for later: the robot must not drive off when it connects.
+                sendStopPassive("Dock refused: robot not connected");
+                enqueueOutbound(proto::encodeEvent("error", "Dock refused: robot not connected"));
             }
             break;
 
@@ -363,7 +450,7 @@ void handleInboundMessage(const std::string& json) {
 
         case proto::InboundType::RecErase:
             // Erasing drives the robot backwards.
-            g_recorder.setErasing(msg.eraseOn && !g_estop.engaged());
+            g_recorder.setErasing(msg.eraseOn && !g_estop.engaged() && !updating());
             break;
 
         case proto::InboundType::RecDone: {
@@ -479,8 +566,13 @@ void publishTelemetry() {
 void networkTask(void*) {
     g_wifi.begin(g_store, g_cfg);
 
-    g_direct.begin(g_cfg.tlsCertPem, g_cfg.tlsKeyPem, g_cfg.pairingToken,
-                   [](const std::string& json) { enqueueInbound(json); });
+    // The setup page and the direct server both use port 80. Together, either of them could answer. The setup network
+    // is also open to anyone nearby, so nobody may drive the robot over it.
+    if (!g_wifi.isApMode()) {
+        g_direct.begin(g_cfg.tlsCertPem, g_cfg.tlsKeyPem, g_cfg.pairingToken,
+                       [](const std::string& json) { enqueueInbound(json); });
+        irb::WifiUpdate::begin(g_direct.handle(), g_update);
+    }
 
     g_server.begin(
         g_cfg.serverHost, g_cfg.serverPort, g_cfg.robotId, g_cfg.apiKey, kFirmwareVersion,
@@ -534,8 +626,10 @@ void setup() {
 
     g_usbReady = g_link.begin();
     if (!g_usbReady) {
-        setStatus("MAX3421E init failed");
+        setStatus("USB module not found");
         g_ui.beepError();
+    } else {
+        setStatus("Waiting for the robot: check cable, wake it");
     }
 
     xTaskCreatePinnedToCore(networkTask, "net", 10240, nullptr, 1, nullptr, 0);
@@ -546,10 +640,12 @@ void loop() {
     uint32_t now = millis();
 
     // 1. On-device emergency stop always wins immediately.
-    bool estop = false;
-    irb::SpikeAction action = irb::SpikeAction::None;
-    g_ui.pollButtons(estop, action);
-    if (estop) {
+    touchui::Status touchStatus;
+    touchStatus.stopped = g_estop.engaged();
+    touchStatus.moving = robotMoving(now);
+    touchStatus.testsReady = testsReady();
+    const touchui::Action action = g_ui.poll(touchStatus);
+    if (action == touchui::Action::Stop) {
         g_estop.engage();
         g_recorder.setErasing(false);
         if (g_mode == ControlMode::Mission && !g_activeRunId.empty()) {
@@ -557,12 +653,16 @@ void loop() {
                                                      g_mission.bumps(), 0.0, g_runTrail));
             g_activeRunId.clear();
         }
+        // Seek Dock runs in Passive mode, where the robot ignores wheel commands. Safe mode ends it first.
+        if (g_link.isCdcMounted()) g_link.write({OI::Safe});
         sendStopPassive("E-STOP (on device)");
         enqueueOutbound(proto::encodeEvent("error", "Emergency stop on the robot"));
         g_ui.beepError();
     } else {
         handleUiAction(action);
     }
+    handleUpdateRequest(touchStatus.moving);
+    checkTrial(now, touchStatus.moving);
 
     // 2. Drain inbound commands from DirectServer / ServerLink.
     RawMsg in{};
@@ -580,6 +680,7 @@ void loop() {
         g_parser.reset();
         g_haveSensors = false;
         g_odo.reset();
+        g_motion.reset();
         delay(200);
         startSensorStream();
     } else if (!cdcNow && g_wasCdcMounted) {
@@ -674,6 +775,7 @@ void loop() {
     irb::UiSnapshot snap{};
     snap.usbReady = g_usbReady;
     snap.usbAttached = g_link.isUsbAttached();
+    snap.usbDeviceSeen = g_link.isDeviceSeen();
     snap.cdcMounted = cdcNow;
     snap.vid = g_link.vendorId();
     snap.pid = g_link.productId();
@@ -681,17 +783,20 @@ void loop() {
     snap.sensors = g_sensors;
     snap.pose = g_odo.pose();
     snap.travelledMm = g_odo.travelled();
-    snap.frames = g_parser.frames;
     snap.checksumErrors = g_parser.checksumErrors;
     snap.fps = g_fps;
     snap.freeHeapBytes = ESP.getFreeHeap();
     snap.minFreeHeapBytes = ESP.getMinFreeHeap();
-    snap.wifiProbeOn = g_wifi.isConnected();
-    snap.driveTestActive = (g_mode == ControlMode::Mission || g_mode == ControlMode::DriveTest);
-    snap.estopEngaged = g_estop.engaged();
-    snap.modeLabel = g_server.isConnected() ? "SRV" : (g_direct.hasClient() ? "DIR" : g_wifi.ipAddress());
+    snap.wifiConnected = g_wifi.isConnected();
+    snap.wifiSetup = g_wifi.isApMode();
+    snap.ipAddress = g_wifi.ipAddress();
+    snap.controlledBy = g_server.isConnected() ? "Server" : (g_direct.hasClient() ? "App" : "-");
+    snap.activity = activityName();
     snap.lastStatus = g_status;
     g_ui.render(snap);
+    if (g_server.isConnected() && g_ui.mirror().shouldSend(now)) {
+        enqueueOutbound(g_ui.mirror().takeJson(now));
+    }
 
     delay(5);
 }

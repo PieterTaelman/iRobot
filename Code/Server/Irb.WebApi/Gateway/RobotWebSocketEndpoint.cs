@@ -23,6 +23,7 @@ public static class RobotWebSocketEndpoint
 {
     public const string Path = "/ws/robot";
     private const int MaxMessageBytes = 128 * 1024;
+    private const int MaxScreenItems = 100;
 
     public static async Task HandleAsync(HttpContext context)
     {
@@ -273,6 +274,16 @@ public static class RobotWebSocketEndpoint
                 break;
             }
 
+            case "screen":
+            {
+                // View only. The robot repeats its screen every few seconds, so nothing is kept here.
+                await hubContext.Clients.All.SendAsync(
+                    RobotHub.RobotScreenEvent,
+                    new { robotId, screen = ParseScreen(root) },
+                    ct);
+                break;
+            }
+
             default:
                 logger.LogDebug("Ignoring unknown robot message type '{Type}' from {RobotId}.", type, robotId);
                 break;
@@ -333,6 +344,37 @@ public static class RobotWebSocketEndpoint
             run,
             rec,
             now);
+    }
+
+    private static RobotScreenDto ParseScreen(JsonElement root)
+    {
+        var items = new List<RobotScreenItemDto>();
+        if (root.TryGetProperty("items", out var arr) && arr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in arr.EnumerateArray().Take(MaxScreenItems))
+            {
+                if (item.ValueKind != JsonValueKind.Object || !TryGetString(item, "k", out var kind))
+                {
+                    continue;
+                }
+
+                TryGetString(item, "c", out var color);
+                TryGetString(item, "text", out var text);
+                items.Add(new RobotScreenItemDto(
+                    kind!,
+                    GetInt(item, "x"),
+                    GetInt(item, "y"),
+                    GetInt(item, "w"),
+                    GetInt(item, "h"),
+                    GetInt(item, "r"),
+                    GetInt(item, "font"),
+                    color ?? "#ffffff",
+                    text));
+            }
+        }
+
+        TryGetString(root, "bg", out var background);
+        return new RobotScreenDto(GetInt(root, "w"), GetInt(root, "h"), background ?? "#000000", items);
     }
 
     private static IReadOnlyList<PointDto> ParsePoints(JsonElement root, string propertyName)
