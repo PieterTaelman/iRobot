@@ -42,14 +42,17 @@
               [attr.font-size]="fontSizes[item.font]"
               [attr.font-weight]="item.font === 0 ? 400 : 700"
               [attr.fill]="item.color"
-              >{{ item.text }}</text
             >
+              {{ item.text }}
+            </text>
           }
         }
       }
     </svg>
     <p class="m-0 text-xs text-irb-muted">Live view only. Use the M5Stack itself to press buttons.</p>
   } @else {
-    <p class="m-0 text-xs text-irb-muted">No picture yet. It appears within a few seconds when the M5Stack is online.</p>
+    <p class="m-0 text-xs text-irb-muted">
+      No picture yet. It appears within a few seconds when the M5Stack is online.
+    </p>
   }
 </div>
