@@ -25,3 +25,11 @@ export interface FirmwareUpdateRequest {
   file: Blob;
   password: string;
 }
+
+/** The newest version on the server, compared with what the robot runs. */
+export interface FirmwareRelease {
+  /** Null when the server has no firmware; then only a file can be installed. */
+  version: string | null;
+  installedVersion: string | null;
+  updateAvailable: boolean;
+}

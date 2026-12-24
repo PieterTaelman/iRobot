@@ -16,6 +16,8 @@ API keys for the `/ws/robot` link, drive speed limits, direct LAN host, active m
 | `DELETE /api/v1/robots/{id}` | `DeleteRobotCommand` | Delete a robot |
 | `GET /api/v1/robots/{id}/firmware` | `GetRobotFirmwareQuery` | Ask the M5Stack for its running partition and a one-time number to sign |
 | `POST /api/v1/robots/{id}/firmware` | `InstallRobotFirmwareCommand` | Send a signed `firmware.bin` (raw body, headers `X-Sha256` and `X-Auth`) to the M5Stack |
+| `GET /api/v1/robots/{id}/firmware/release` | `GetRobotFirmwareReleaseQuery` | Compare the firmware on the server with the version the robot last reported |
+| `POST /api/v1/robots/{id}/firmware/release` | `InstallFirmwareReleaseCommand` | Let the server sign its firmware and send it. Refused when it is not newer |
 
 Every write to the database publishes `RobotChangedNotification(RobotId, Kind)`, which `RobotChangedSignalRHandler` forwards to
 SignalR hub `/hubs/robot` as event `robotChanged`.
@@ -56,6 +58,8 @@ classDiagram
 - `MaxRecordSpeedMmPerSec`: between 50 and 200 mm/s (`Robot.MinSpeedMmPerSec`..`Robot.MaxRecordSpeedLimit`) and never
   greater than `MaxDriveSpeedMmPerSec`.
 - `FirmwareImage`: an ESP32 app image of at most 6.25 MB that matches its SHA-256 hash. Nothing of it is stored.
+- `FirmwareRelease`: the one firmware that came with the server. It must contain its own update password, or the M5Stack
+  would refuse later updates. Only a higher version number counts as an update.
 - `ApiKeyHash`: required SHA-256 hex digest (64 chars); plaintext keys are never persisted.
 
 ## Database schema (`dbo.Robot`)
@@ -87,5 +91,6 @@ classDiagram
   (Remote · Map · Clean · History · Robots).
 - `features/robots`: `RobotsStore` (NgRx SignalStore + Events + `withApiErrors()`), list view with search and live
   SignalR reload on `robotChanged`, detail view for registering/updating a robot and rotating its API key.
-- `irb-robot-firmware-update` on the detail view: signs a `firmware.bin` in the browser, sends it and follows the update
-  (`FirmwareStore`, `FirmwareUpdater`). See `Firmware/README.md` for the steps.
+- `irb-firmware-notice` in the shell: announces a new version on every page except full-screen ones, installs it and shows
+  the progress. `irb-robot-firmware-update` does the same on the detail view; without firmware on the server it signs and
+  sends a `firmware.bin` from the browser (`FirmwareStore`, `FirmwareUpdater`). See `Firmware/README.md` for the steps.

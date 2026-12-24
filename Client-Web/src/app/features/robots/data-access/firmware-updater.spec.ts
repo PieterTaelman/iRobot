@@ -100,4 +100,40 @@ describe('FirmwareUpdater', () => {
 
     expect(progress.at(-1)).toEqual({ step: 'failed', error: 'The robot is moving' });
   });
+
+  it('lets the server send its own version and follows it', () => {
+    TestBed.inject(FirmwareUpdater)
+      .installRelease('bot-1')
+      .subscribe((p) => progress.push(p));
+    http.expectOne({ method: 'GET', url }).flush(oldVersion);
+    http.expectOne({ method: 'POST', url: `${url}/release` }).flush(null);
+    vi.advanceTimersByTime(5000);
+    http.expectOne(url).flush(newVersion);
+
+    expect(steps()).toEqual(['sending', 'restarting', 'done']);
+  });
+
+  it('keeps following when the phone loses the server during the update', () => {
+    TestBed.inject(FirmwareUpdater)
+      .installRelease('bot-1')
+      .subscribe((p) => progress.push(p));
+    http.expectOne({ method: 'GET', url }).flush(oldVersion);
+    http.expectOne({ method: 'POST', url: `${url}/release` }).error(new ProgressEvent('error'));
+    vi.advanceTimersByTime(5000);
+    http.expectOne(url).flush(newVersion);
+
+    expect(steps()).toEqual(['sending', 'restarting', 'done']);
+  });
+
+  it('shows why the server did not install its version', () => {
+    TestBed.inject(FirmwareUpdater)
+      .installRelease('bot-1')
+      .subscribe((p) => progress.push(p));
+    http.expectOne({ method: 'GET', url }).flush(oldVersion);
+    http
+      .expectOne({ method: 'POST', url: `${url}/release` })
+      .flush({ detail: 'The robot is moving' }, { status: 400, statusText: 'Bad Request' });
+
+    expect(progress.at(-1)).toEqual({ step: 'failed', error: 'The robot is moving' });
+  });
 });

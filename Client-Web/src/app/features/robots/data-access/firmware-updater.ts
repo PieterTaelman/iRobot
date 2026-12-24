@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import {
   Observable,
@@ -14,12 +14,13 @@ import {
   switchMap,
   takeUntil,
   takeWhile,
+  throwError,
   timer,
 } from 'rxjs';
 import { API_BASE_URL } from '../../../core/api/api-base-url';
 import { describeHttpError } from '../../../core/api/problem-details';
 import { containsPassword, signFirmware } from './firmware-signature';
-import { FirmwareProgress, FirmwareUpdateRequest, RobotFirmware } from './firmware.models';
+import { FirmwareProgress, FirmwareRelease, FirmwareUpdateRequest, RobotFirmware } from './firmware.models';
 
 /** Size of one app partition on the Core2. */
 const MAX_BYTES = 0x640000;
@@ -52,6 +53,29 @@ export class FirmwareUpdater {
               failed('This file was not built with this update password. Check the password, or build the file again.'),
             ),
       ),
+      catchError((error: unknown) => of(failed(describeHttpError(error)))),
+    );
+  }
+
+  getRelease(robotId: string): Observable<FirmwareRelease> {
+    return this.http.get<FirmwareRelease>(`${this.baseUrl}/${robotId}/firmware/release`);
+  }
+
+  /** Lets the server send its newest version, and follows the update like one from a file. */
+  installRelease(robotId: string): Observable<FirmwareProgress> {
+    const url = `${this.baseUrl}/${robotId}/firmware`;
+    const sent = this.http.get<RobotFirmware>(url).pipe(
+      switchMap((before) =>
+        this.http.post<void>(`${url}/release`, null).pipe(
+          // Status 0: the phone lost the server, for example because it was locked. The server goes on sending.
+          catchError((error: unknown) =>
+            error instanceof HttpErrorResponse && error.status === 0 ? of(undefined) : throwError(() => error),
+          ),
+          switchMap(() => concat(of<FirmwareProgress>({ step: 'restarting' }), this.follow(url, before.partition))),
+        ),
+      ),
+    );
+    return concat(of<FirmwareProgress>({ step: 'sending' }), sent).pipe(
       catchError((error: unknown) => of(failed(describeHttpError(error)))),
     );
   }

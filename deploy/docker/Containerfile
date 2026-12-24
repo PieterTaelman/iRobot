@@ -32,6 +32,9 @@ ENV TZ=Europe/Brussels \
     RobotGateway__LanPort=5180
 COPY --from=server /app ./
 COPY --from=client /src/Client-Web/dist/client-web/browser ./wwwroot
+# The latest firmware for the M5Stack, which the app offers as an update. Empty in a build without the update password.
+# It holds that password, so this image never goes to a registry.
+COPY deploy/docker/firmware/ ./firmware/
 # The base image has a non-root 'app' user; run as that one.
 USER $APP_UID
 EXPOSE 8080 5180

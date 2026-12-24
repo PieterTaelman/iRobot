@@ -15,7 +15,10 @@
 .idea/
 artifacts/
 azure-pipelines/
-deploy/
+deploy/*
+!deploy/docker/
+deploy/docker/*
+!deploy/docker/firmware/
 Documentation/
 Firmware/
 Code/Tests/

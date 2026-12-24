@@ -1,5 +1,5 @@
 # Build pipeline — Azure DevOps pipeline "IRobot-Build" in project IRobot-Project.
-# Every push to main: tests, the container image (API + Angular) and the dacpac. The release pipeline (release.yml)
+# Every push to main: tests, the container image (API + Angular + robot firmware) and the dacpac. The release pipeline (release.yml)
 # picks up the artifacts and deploys them to the UGREEN NAS. PR checks stay in GitHub Actions (.github/workflows/ci.yml).
 # See Documentation/Deployment/README.md.
 
@@ -7,7 +7,7 @@ trigger:
   branches:
     include: [main]
   paths:
-    exclude: ['Documentation/**', 'Firmware/**', '**/*.md']
+    exclude: ['Documentation/**', '**/*.md']
 
 pr: none
 
@@ -65,6 +65,16 @@ stages:
         pool:
           vmImage: ubuntu-latest
         steps:
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: '3.12'
+          - script: |
+              set -euo pipefail
+              pip install platformio
+              bash Firmware/tools/package.sh deploy/docker/firmware
+            displayName: Build the robot firmware
+            env:
+              OTA_PASSWORD: $(otaPassword) # secret variable of this pipeline
           - script: |
               set -euo pipefail
               docker build -f deploy/docker/Containerfile --build-arg VERSION="$(semVer)" \
@@ -79,6 +89,8 @@ stages:
               # Same folder layout as the repo, so deploy-database.sh finds Seed.sql at ../../Code/Database/...
               mkdir -p "$out/deploy" "$out/Code/Database/Irb.Database/Seed"
               cp -r deploy/docker "$out/deploy/"
+              # Already inside the image; it holds the update password, so no second copy.
+              rm -rf "$out/deploy/docker/firmware"
               cp Code/Database/Irb.Database/Seed/Seed.sql "$out/Code/Database/Irb.Database/Seed/"
               echo "$(semVer)" > "$out/version.txt"
             displayName: Add the deploy scripts

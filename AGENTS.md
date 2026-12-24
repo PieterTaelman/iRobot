@@ -64,6 +64,7 @@ cd Firmware && pio test -e native && pio run -e core2
 - All NuGet package versions live in `Directory.Packages.props` (Central Package Management).
 - Hash-based schema rebuild drops all tables and re-runs `Seed/Seed.sql` when any script in `Scripts_Core.txt` changes.
 - Connect SSMS to `127.0.0.1,14331` (not `localhost`).
+- Raise `kFirmwareVersion` in `Firmware/src/main.cpp` with every firmware change; the app only offers higher versions.
 - Firmware safety rule: **Safe mode only, never Full mode** (`OI::Safe = 131`). Deadman timeout 300 ms lives on the M5.
 
 ## C# conventions

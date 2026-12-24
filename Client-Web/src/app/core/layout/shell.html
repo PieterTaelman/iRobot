@@ -44,6 +44,9 @@
     <main
       class="min-h-[calc(100dvh-var(--irb-topbar-height))] pb-[calc(var(--irb-tabbar-height)+env(safe-area-inset-bottom))]"
     >
+      @if (!hasUpdateCard() && session.activeRobot(); as robot) {
+        <irb-firmware-notice [robotId]="robot.id" [robotName]="robot.name" />
+      }
       <router-outlet />
     </main>
 
