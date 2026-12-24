@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Net;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -20,9 +21,15 @@ public sealed class RobotGateway : IRobotGateway
     public bool IsConnected(Guid robotId) =>
         _sessions.TryGetValue(robotId, out var session) && session.Socket.State == WebSocketState.Open;
 
-    public RobotSocketSession Register(Guid robotId, WebSocket socket)
+    /// <summary>Where the robot connects from on the home network, or null when it is offline.</summary>
+    public IPAddress? GetRemoteAddress(Guid robotId) =>
+        IsConnected(robotId) && _sessions.TryGetValue(robotId, out var session) ? session.RemoteAddress : null;
+
+    public RobotSocketSession Register(Guid robotId, WebSocket socket, IPAddress? remoteAddress = null)
     {
-        var session = new RobotSocketSession(robotId, socket);
+        // An IPv4 address can arrive wrapped in IPv6, which is not usable in a URL.
+        var address = remoteAddress is { IsIPv4MappedToIPv6: true } ? remoteAddress.MapToIPv4() : remoteAddress;
+        var session = new RobotSocketSession(robotId, socket, address);
         if (_sessions.TryRemove(robotId, out var previous))
         {
             previous.Dispose();
@@ -148,11 +155,13 @@ public sealed class RobotGateway : IRobotGateway
         }
     }
 
-    public sealed class RobotSocketSession(Guid robotId, WebSocket socket) : IDisposable
+    public sealed class RobotSocketSession(Guid robotId, WebSocket socket, IPAddress? remoteAddress) : IDisposable
     {
         public Guid RobotId { get; } = robotId;
 
         public WebSocket Socket { get; } = socket;
+
+        public IPAddress? RemoteAddress { get; } = remoteAddress;
 
         public SemaphoreSlim WriteLock { get; } = new(1, 1);
 

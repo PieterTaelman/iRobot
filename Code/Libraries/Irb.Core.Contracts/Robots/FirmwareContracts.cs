@@ -1,0 +1,9 @@
+namespace Irb.Core.Contracts.Robots;
+
+/// <summary>
+/// What the M5Stack answers before an update. The nonce works once, for 60 seconds, and must be part of the signature.
+/// </summary>
+/// <param name="Nonce">One-time number to sign.</param>
+/// <param name="Partition">Where the running version lives. It changes when a new version starts.</param>
+/// <param name="Confirmed">False while a new version is still on trial.</param>
+public sealed record RobotFirmwareResponse(string Nonce, string Partition, bool Confirmed);

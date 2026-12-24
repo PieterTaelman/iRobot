@@ -1,0 +1,49 @@
+<form [formGroup]="form" (ngSubmit)="submit()" class="irb-card flex flex-col gap-3">
+  <div class="text-sm font-bold text-irb-text">Update the M5Stack</div>
+  <p class="m-0 text-xs text-irb-muted">
+    Installs a new version over the home Wi-Fi. The robot must stand still. If the new version does not work, the
+    M5Stack goes back to the previous one.
+  </p>
+
+  <div class="flex flex-col gap-1">
+    <label for="firmware-file" class="text-xs font-semibold text-irb-text">Firmware file (firmware.bin)</label>
+    <input
+      id="firmware-file"
+      type="file"
+      accept=".bin"
+      class="irb-touch w-full rounded-xl bg-irb-subtle p-3 text-xs text-irb-text"
+      (change)="chooseFile($event)"
+    />
+  </div>
+
+  <div class="flex flex-col gap-1">
+    <label for="firmware-password" class="text-xs font-semibold text-irb-text">Update password</label>
+    <input
+      id="firmware-password"
+      type="password"
+      autocomplete="off"
+      pInputText
+      formControlName="password"
+      aria-describedby="firmware-password-help"
+    />
+    <span id="firmware-password-help" class="text-xs text-irb-muted">
+      From the file <code>Firmware/ota_password.txt</code> on the computer that built the firmware.
+    </span>
+  </div>
+
+  <p-button
+    type="submit"
+    label="Install update"
+    [loading]="busy()"
+    [disabled]="!file() || form.invalid"
+    styleClass="w-full"
+  />
+
+  <div aria-live="polite" class="text-xs font-semibold">
+    @if (error(); as reason) {
+      <span class="text-irb-danger">{{ reason }}</span>
+    } @else if (statusText()) {
+      <span [class.text-irb-ok]="step() === 'done'" [class.text-irb-text]="step() !== 'done'">{{ statusText() }}</span>
+    }
+  </div>
+</form>
