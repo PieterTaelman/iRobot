@@ -62,6 +62,9 @@ test('signs a firmware file in the browser and follows the update', async ({ pag
 test('announces a new version and installs it with one tap', async ({ page }) => {
   let installed = false;
 
+  await page.route('**/api/v1/**', (route) =>
+    route.fulfill({ json: { items: [], totalCount: 0, page: 1, pageSize: 25 } }),
+  );
   await page.route('**/api/v1/robots**', (route) =>
     route.fulfill({ json: { items: [robot], totalCount: 1, page: 1, pageSize: 25 } }),
   );
@@ -82,7 +85,6 @@ test('announces a new version and installs it with one tap', async ({ page }) =>
   await page.goto('/clean');
   const notice = page.getByRole('region', { name: 'Robot update' });
   await expect(notice).toContainText('Version 0.10.0 is ready, you have 0.8.0');
-  await page.screenshot({ path: 'screenshots/firmware-notice.png' });
   await notice.getByRole('button', { name: 'Install' }).click();
 
   await expect(notice).toContainText('The M5Stack restarts with the new version.');
