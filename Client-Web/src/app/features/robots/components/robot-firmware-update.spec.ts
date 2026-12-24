@@ -1,13 +1,15 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { Subject } from 'rxjs';
+import { Subject, of } from 'rxjs';
 import { FirmwareUpdater } from '../data-access/firmware-updater';
-import { FirmwareProgress } from '../data-access/firmware.models';
+import { FirmwareProgress, FirmwareRelease } from '../data-access/firmware.models';
 import { RobotFirmwareUpdate } from './robot-firmware-update';
 
 describe('RobotFirmwareUpdate', () => {
   let fixture: ComponentFixture<RobotFirmwareUpdate>;
   let progress: Subject<FirmwareProgress>;
   let update: ReturnType<typeof vi.fn>;
+  let installRelease: ReturnType<typeof vi.fn>;
+  let release: FirmwareRelease;
 
   const file = new File(['image'], 'firmware.bin');
   const element = () => fixture.nativeElement as HTMLElement;
@@ -16,11 +18,18 @@ describe('RobotFirmwareUpdate', () => {
   beforeEach(() => {
     progress = new Subject();
     update = vi.fn().mockReturnValue(progress);
-    TestBed.configureTestingModule({ providers: [{ provide: FirmwareUpdater, useValue: { update } }] });
+    installRelease = vi.fn().mockReturnValue(progress);
+    release = { version: null, installedVersion: '0.9.1', updateAvailable: false };
+    TestBed.configureTestingModule({
+      providers: [{ provide: FirmwareUpdater, useValue: { update, installRelease, getRelease: () => of(release) } }],
+    });
+  });
+
+  function open(): void {
     fixture = TestBed.createComponent(RobotFirmwareUpdate);
     fixture.componentRef.setInput('robotId', 'bot-1');
     fixture.detectChanges();
-  });
+  }
 
   function fillIn(): void {
     const fileInput = element().querySelector('#firmware-file') as HTMLInputElement;
@@ -33,6 +42,7 @@ describe('RobotFirmwareUpdate', () => {
   }
 
   it('starts the update once a file and password are filled in', () => {
+    open();
     expect(button().disabled).toBe(true);
     fillIn();
     button().click();
@@ -44,6 +54,7 @@ describe('RobotFirmwareUpdate', () => {
   });
 
   it('shows the reason when the update fails', () => {
+    open();
     fillIn();
     button().click();
     progress.next({ step: 'failed', error: 'The robot is moving' });
@@ -53,6 +64,7 @@ describe('RobotFirmwareUpdate', () => {
   });
 
   it('does not show the update of another robot', () => {
+    open();
     fillIn();
     button().click();
     fixture.componentRef.setInput('robotId', 'bot-2');
@@ -60,5 +72,23 @@ describe('RobotFirmwareUpdate', () => {
 
     expect(element().textContent).not.toContain('Sending the new version');
     expect(button().disabled).toBe(true);
+  });
+
+  it('installs the version from the server without a file or password', () => {
+    release = { version: '0.10.0', installedVersion: '0.9.1', updateAvailable: true };
+    open();
+    expect(element().querySelector('#firmware-file')).toBeNull();
+
+    (element().querySelector('p-button button') as HTMLButtonElement).click();
+
+    expect(installRelease).toHaveBeenCalledExactlyOnceWith('bot-1');
+  });
+
+  it('offers nothing when the robot has the latest version', () => {
+    release = { version: '0.9.1', installedVersion: '0.9.1', updateAvailable: false };
+    open();
+
+    expect(element().textContent).toContain('This is the latest version.');
+    expect(element().querySelector('button')).toBeNull();
   });
 });

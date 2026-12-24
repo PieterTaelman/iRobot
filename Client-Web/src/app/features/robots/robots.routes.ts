@@ -11,6 +11,7 @@ export const ROBOTS_ROUTES: Routes = [
   },
   {
     path: ':id',
+    data: { updateCard: true },
     loadComponent: () => import('./pages/robot-detail/robot-detail').then((m) => m.RobotDetail),
   },
 ];

@@ -1,0 +1,44 @@
+@if (step() !== 'idle' || announced()) {
+  <section
+    aria-label="Robot update"
+    aria-live="polite"
+    class="irb-card mx-3 mt-2 flex flex-col gap-3 border border-irb-accent"
+  >
+    @switch (step()) {
+      @case ('idle') {
+        <div>
+          <div class="text-sm font-bold text-irb-text">New update for {{ robotName() }}</div>
+          <p class="m-0 text-xs text-irb-muted">
+            Version {{ newVersion() }} is ready, you have {{ release().installedVersion }}. The robot must stand still.
+          </p>
+        </div>
+        <div class="flex gap-2">
+          <p-button label="Install" [disabled]="store.busy()" (onClick)="install()" />
+          <p-button label="Later" severity="secondary" (onClick)="postpone(newVersion()!)" />
+        </div>
+      }
+      @case ('failed') {
+        <div>
+          <div class="text-sm font-bold text-irb-text">The update of {{ robotName() }} failed</div>
+          <p class="m-0 text-xs text-irb-danger">{{ store.error() }}</p>
+        </div>
+        <div class="flex gap-2">
+          @if (newVersion()) {
+            <p-button label="Try again" (onClick)="install()" />
+          }
+          <p-button label="Close" severity="secondary" (onClick)="dismiss()" />
+        </div>
+      }
+      @case ('done') {
+        <p class="m-0 text-sm font-semibold text-irb-ok">{{ store.statusText() }}</p>
+        <div><p-button label="Close" severity="secondary" (onClick)="dismiss()" /></div>
+      }
+      @default {
+        <div>
+          <div class="text-sm font-bold text-irb-text">Updating {{ robotName() }}</div>
+          <p class="m-0 text-xs text-irb-muted">{{ store.statusText() }}</p>
+        </div>
+      }
+    }
+  </section>
+}

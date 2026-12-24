@@ -56,6 +56,10 @@ describe('RobotDetail', () => {
 
     http.expectOne(`https://api/api/v1/robots/${sampleRobot.id}`).flush(sampleRobot);
     fixture.detectChanges();
+    http
+      .expectOne(`https://api/api/v1/robots/${sampleRobot.id}/firmware/release`)
+      .flush({ version: null, installedVersion: '0.1.0', updateAvailable: false });
+    fixture.detectChanges();
   });
 
   afterEach(() => {

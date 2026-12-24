@@ -2,10 +2,14 @@ using System.Buffers.Binary;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Net.WebSockets;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using Irb.Core.Application.Common.Abstractions;
 using Irb.Core.Contracts.Robots;
 using Irb.Core.IntegrationTests.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 
 namespace Irb.Core.IntegrationTests.Robots;
@@ -98,6 +102,52 @@ public sealed class RobotFirmwareEndpointTests
         await ShouldBeRefusedAsync(response, "cannot reach the M5Stack");
     }
 
+    [TestMethod]
+    public async Task InstallRelease_RobotHasOlderVersion_ServerSignsAndSendsTheLatest()
+    {
+        // Arrange
+        var folder = Directory.CreateTempSubdirectory("irb-firmware");
+        try
+        {
+            var ct = TestContext.CancellationToken;
+            byte[] image = [.. CreateImage(), .. Encoding.UTF8.GetBytes(FakeUpdatePage.Password)];
+            await File.WriteAllBytesAsync(Path.Combine(folder.FullName, "firmware.bin"), image, ct);
+            await File.WriteAllTextAsync(Path.Combine(folder.FullName, "version.txt"), "0.10.0\n", ct);
+            await File.WriteAllTextAsync(
+                Path.Combine(folder.FullName, "ota_password.txt"), FakeUpdatePage.Password + "\n", ct);
+            using var factory = new IRobotApiFactory(firmwarePath: folder.FullName);
+            using var client = factory.CreateClient();
+            var robot = await RegisterRobotAsync(client, _page.Host);
+            await ConnectAsync(factory, robot, "0.9.1");
+            var url = $"/api/v1/robots/{robot.Robot.Id}/firmware/release";
+
+            // Act
+            var release = await client.GetFromJsonAsync<RobotFirmwareReleaseResponse>(url, ct);
+            using var response = await client.PostAsync(url, null, ct);
+
+            // Assert
+            release.ShouldBe(new RobotFirmwareReleaseResponse("0.10.0", "0.9.1", true));
+            response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+            _page.Installed.ShouldBe(image);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task Release_ServerWithoutFirmware_OffersNothing()
+    {
+        var url = await RegisterAsync(_page.Host) + "/release";
+
+        var release = await _client.GetFromJsonAsync<RobotFirmwareReleaseResponse>(url, TestContext.CancellationToken);
+        using var response = await _client.PostAsync(url, null, TestContext.CancellationToken);
+
+        release.ShouldBe(new RobotFirmwareReleaseResponse(null, null, false));
+        await ShouldBeRefusedAsync(response, "no update on the server");
+    }
+
     private static byte[] CreateImage()
     {
         // About as big as the real firmware, so the upload needs many packets.
@@ -110,11 +160,35 @@ public sealed class RobotFirmwareEndpointTests
 
     private async Task<string> RegisterAsync(string directHost)
     {
+        var registered = await RegisterRobotAsync(_client, directHost);
+        return $"/api/v1/robots/{registered.Robot.Id}/firmware";
+    }
+
+    private async Task<RegisterRobotResponse> RegisterRobotAsync(HttpClient client, string directHost)
+    {
         var ct = TestContext.CancellationToken;
-        using var response = await _client.PostAsJsonAsync(
+        using var response = await client.PostAsJsonAsync(
             "/api/v1/robots", new RegisterRobotRequest("Roomba 965", directHost), ct);
-        var registered = await response.Content.ReadFromJsonAsync<RegisterRobotResponse>(ct);
-        return $"/api/v1/robots/{registered!.Robot.Id}/firmware";
+        return (await response.Content.ReadFromJsonAsync<RegisterRobotResponse>(ct))!;
+    }
+
+    /// <summary>Connects once like the M5Stack, which is how the server learns the installed version.</summary>
+    private async Task ConnectAsync(IRobotApiFactory factory, RegisterRobotResponse robot, string version)
+    {
+        var ct = TestContext.CancellationToken;
+        using var socket = await factory.Server.CreateWebSocketClient()
+            .ConnectAsync(new Uri("ws://localhost/ws/robot"), ct);
+        var hello = JsonSerializer.SerializeToUtf8Bytes(
+            new { t = "hello", robotId = robot.Robot.Id, apiKey = robot.ApiKey, fw = version });
+        await socket.SendAsync(hello, WebSocketMessageType.Text, endOfMessage: true, ct);
+
+        var cache = factory.Services.GetRequiredService<IRobotStateCache>();
+        for (var i = 0; i < 100 && !cache.IsConnected(robot.Robot.Id); i++)
+        {
+            await Task.Delay(50, ct);
+        }
+
+        cache.IsConnected(robot.Robot.Id).ShouldBeTrue();
     }
 
     private async Task<RobotFirmwareResponse> GetFirmwareAsync(string url) =>

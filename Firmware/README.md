@@ -86,8 +86,17 @@ No signal must never count as "outside": an empty battery looks the same.
 
 ### From the app
 
-The robot page in the web app sends the same update, through the server. The Core2 needs no other firmware for it than
-for `core2_wifi`.
+Every merge to `main` builds the firmware and delivers it with the server
+([setup](../Documentation/Deployment/README.md#5-robot-updates-in-the-app)). When its `kFirmwareVersion` (`src/main.cpp`)
+is higher than the version on the Core2, the app shows **New update** with an **Install** button. Then the server signs
+the file and sends it. No computer is needed.
+
+- The app only installs the latest version, which contains all earlier changes.
+- Raise `kFirmwareVersion` with every firmware change, or nobody sees the update. CI checks this.
+- **Later** hides the notice until there is a newer version. The robot page keeps the button.
+- Locking the phone does not stop the update.
+
+When the server has no firmware, the robot page asks for a file instead:
 
 1. Build with `pio run -e core2`.
 2. Open the robot page in the app and go to **Update the M5Stack**.

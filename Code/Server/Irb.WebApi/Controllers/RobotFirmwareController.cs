@@ -1,6 +1,8 @@
 using Asp.Versioning;
+using Irb.Core.Application.UseCases.Robots.Commands.InstallFirmwareRelease;
 using Irb.Core.Application.UseCases.Robots.Commands.InstallRobotFirmware;
 using Irb.Core.Application.UseCases.Robots.Queries.GetRobotFirmware;
+using Irb.Core.Application.UseCases.Robots.Queries.GetRobotFirmwareRelease;
 using Irb.Core.Contracts.Robots;
 using Irb.Core.Domain.Robots;
 using Mediator;
@@ -43,6 +45,26 @@ public sealed class RobotFirmwareController(ISender sender) : ControllerBase
         await sender.Send(
             new InstallRobotFirmwareCommand(robotId, image.ToArray(), sha256, signature),
             cancellationToken);
+        return NoContent();
+    }
+
+    /// <summary>Tells whether the server has a newer version than the M5Stack. Does not contact the M5Stack.</summary>
+    [HttpGet("release")]
+    [ProducesResponseType<RobotFirmwareReleaseResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<RobotFirmwareReleaseResponse>> GetRelease(
+        Guid robotId,
+        CancellationToken cancellationToken) =>
+        Ok(await sender.Send(new GetRobotFirmwareReleaseQuery(robotId), cancellationToken));
+
+    /// <summary>Installs the version from the server. Answers once the M5Stack has it and restarts.</summary>
+    [HttpPost("release")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> InstallRelease(Guid robotId, CancellationToken cancellationToken)
+    {
+        await sender.Send(new InstallFirmwareReleaseCommand(robotId), cancellationToken);
         return NoContent();
     }
 }

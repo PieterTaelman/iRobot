@@ -5,6 +5,7 @@ import { HubConnectionState } from '@microsoft/signalr';
 import { Dispatcher } from '@ngrx/signals/events';
 import { ToastModule } from '@openng/optimus-ui/toast';
 import { filter } from 'rxjs';
+import { FirmwareNotice } from '../../features/robots/components/firmware-notice';
 import { robotsPageEvents } from '../../features/robots/data-access/robots.events';
 import { LandscapeStage } from '../device/landscape-stage';
 import { RobotHub } from '../realtime/robot-hub';
@@ -21,7 +22,7 @@ interface NavTab {
 @Component({
   selector: 'irb-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, ToastModule, RobotSwitcherSheet],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, ToastModule, RobotSwitcherSheet, FirmwareNotice],
   templateUrl: './shell.html',
 })
 export class Shell implements OnInit {
@@ -36,6 +37,8 @@ export class Shell implements OnInit {
 
   protected readonly switcherOpen = signal(false);
   protected readonly isFullscreen = signal(false);
+  /** The robot page has its own card for updates. */
+  protected readonly hasUpdateCard = signal(false);
 
   protected readonly tabs: readonly NavTab[] = [
     { id: 'home', label: 'Home', route: '/clean' },
@@ -88,6 +91,7 @@ export class Shell implements OnInit {
       current = current.firstChild;
     }
     this.isFullscreen.set(current.snapshot.data['fullscreen'] === true);
+    this.hasUpdateCard.set(current.snapshot.data['updateCard'] === true);
     this.stage.setLandscapePage(current.snapshot.data['landscape'] === true);
   }
 }

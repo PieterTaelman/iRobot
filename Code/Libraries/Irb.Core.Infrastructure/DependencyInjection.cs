@@ -1,5 +1,6 @@
 using Irb.Core.Application.Common.Abstractions;
 using Irb.Core.Application.Repositories;
+using Irb.Core.Infrastructure.Firmware;
 using Irb.Core.Infrastructure.Jobs;
 using Irb.Core.Infrastructure.Persistence;
 using Irb.Core.Infrastructure.Repositories;
@@ -29,6 +30,7 @@ public static class DependencyInjection
         services.AddScoped<ICleaningRunRepository, CleaningRunRepository>();
         services.AddScoped<IScheduleRepository, ScheduleRepository>();
         services.AddSingleton<IRobotStateCache, InMemoryRobotStateCache>();
+        services.AddSingleton<IFirmwareReleaseSource, FirmwareReleaseFolder>();
 
         // "ready" tag: the API only reports ready once the database answers.
         services.AddHealthChecks().AddDbContextCheck<IRobotDbContext>("database", tags: ["ready"]);

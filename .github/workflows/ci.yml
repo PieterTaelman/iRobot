@@ -82,6 +82,13 @@ jobs:
         working-directory: Firmware
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2 # the version check compares with the target branch
+
+      - name: Firmware version is raised
+        if: github.event_name == 'pull_request'
+        working-directory: .
+        run: bash .github/scripts/check-firmware-version.sh
 
       - uses: actions/setup-python@v5
         with:

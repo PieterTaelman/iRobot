@@ -28,11 +28,12 @@ There must be **exactly one** API container: it runs the Quartz scheduler and ho
 push to main ──► IRobot-Build (Microsoft-hosted)              ──► IRobot-Release (agent on the NAS)
                  ├─ Version: GitVersion                            └─ release.sh: load image → compose file →
                  ├─ Tests: unit + integration                         SQL Server + Tailscale → SqlPackage publish →
-                 ├─ Image: irobot-image.tar.gz → 'release'            new API container → /health/ready
+                 ├─ Image: firmware + app → 'release'                 new API container → /health/ready
                  └─ Database: dacpac (Windows) → 'database'
 ```
 
-Changes to only firmware or documentation do not start a build.
+Changes to only documentation do not start a build. The image also holds the latest robot firmware, see
+[step 5](#5-robot-updates-in-the-app). A release never installs it on the M5Stack: you do that in the app.
 
 ## One-time setup
 
@@ -108,7 +109,21 @@ In **IRobot-Project**:
 3. Run IRobot-Build on `main`. IRobot-Release starts by itself afterwards. The first time it waits: press **Permit**
    for the `irobot-prod` environment and the IRobot-Build pipeline.
 
-### 5. Check
+### 5. Robot updates in the app
+
+IRobot-Build builds the firmware for the M5Stack, but only with the update password that the M5Stack already knows.
+
+1. Open `Firmware/ota_password.txt` on the computer that installed the current firmware, and copy the text.
+2. In **IRobot-Project**: Pipelines → IRobot-Build → **Edit** → **Variables** → **New variable**. Name `otaPassword`,
+   paste the text as value, tick **Keep this value secret** → OK → **Save**.
+3. Run IRobot-Build on `main`.
+
+Without the variable everything else still works, but the app offers no updates. With a wrong password the M5Stack refuses
+the update and keeps its version.
+
+The pipeline artifact `release` and the image on the NAS contain the password. Keep both private.
+
+### 6. Check
 
 - `https://irobot.<tailnet>.ts.net` opens the app on a device with Tailscale. The first time can take a moment while
   the certificate is made. If the console shows the machine as `irobot-1`, an older machine has the name: remove that
