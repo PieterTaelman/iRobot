@@ -777,6 +777,11 @@ void loop() {
         const float secs = (now - g_fpsWindowStartMs) / 1000.0f;
         g_fps = (g_parser.frames - g_fpsWindowFrames) / secs;
         g_fpsWindowFrames = g_parser.frames;
+        static uint8_t windows = 0;
+        if (cdcNow && ++windows % 10 == 0) {
+            Serial.printf("[app] %.1f sensor frames/s, %lu checksum errors\r\n", static_cast<double>(g_fps),
+                          static_cast<unsigned long>(g_parser.checksumErrors));
+        }
         g_fpsWindowStartMs = now;
     }
 

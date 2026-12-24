@@ -3,6 +3,8 @@
 #include <Arduino.h>
 #include <SPI.h>
 #include <atomic>
+#include <freertos/FreeRTOS.h>
+#include <freertos/stream_buffer.h>
 
 #include "M5_Max3421E_Usb.h"
 
@@ -31,6 +33,7 @@ constexpr uint8_t kLineRegister = 31 << 3;
 constexpr uint8_t kModeSendsFrames = 1 << 3;
 
 constexpr uint32_t kWriteWaitMs = 20;
+constexpr size_t kReceiveBufferSize = 2048;
 constexpr uint32_t kMax3421ClockHz = 26000000;  // MAX3421E maximum
 
 // MAX3421E on the Core2 M-Bus SPI pins (IRobot-Plan.md section 3.1).
@@ -42,7 +45,27 @@ std::atomic<bool> g_cdcMounted{false};
 std::atomic<uint16_t> g_vid{0};
 std::atomic<uint16_t> g_pid{0};
 std::atomic<bool> g_deviceSeen{false};
+StreamBufferHandle_t g_received = nullptr;  // from the USB task to the control loop
 bool g_started = false;
+
+// Takes over from the library's own interrupt task. That one rests 5 ms after every USB transfer, which is too slow for
+// the robot: it sends two transfers every 15 ms, and part of the sensor data got lost.
+void usbInterruptTask(void*) {
+    for (;;) {
+        xSemaphoreTake(max3421_intr_sem, portMAX_DELAY);
+        tuh_int_handler(1, false);
+        vTaskDelay(1);
+    }
+}
+
+bool replaceInterruptTask() {
+    // Safe here: setup() runs on the same core with a lower priority, so that task is only waiting now.
+    TaskHandle_t old = xTaskGetHandle("max3421 intr");
+    if (old == nullptr) return false;
+    vTaskDelete(old);
+    return xTaskCreatePinnedToCore(usbInterruptTask, "usb_intr", 3072, nullptr, 5, nullptr, ARDUINO_RUNNING_CORE) ==
+           pdPASS;
+}
 
 void usbHostTask(void*) {
     uint32_t lastPollMs = 0;
@@ -111,8 +134,17 @@ void tuh_cdc_mount_cb(uint8_t idx) {
     // The library already set 115200 8N1 with DTR and RTS on. Do not send settings from here: that waits for the robot's
     // answer inside the USB task, without a time limit. When that answer stays away, the watchdog restarts the Core2.
     g_serialHost.mount(idx);
+    xStreamBufferReset(g_received);
     g_cdcMounted.store(true);
     Serial.printf("[usb] CDC-ACM mounted idx=%u (115200 8N1)\r\n", idx);
+}
+
+// The library only keeps 64 bytes and the robot sends about 100 every 15 ms. One slow round of the control loop, for
+// example while it draws the screen, would lose data. So the bytes go to a larger buffer right away.
+void tuh_cdc_rx_cb(uint8_t idx) {
+    uint8_t buf[64];
+    uint32_t n = 0;
+    while ((n = tuh_cdc_read(idx, buf, sizeof(buf))) > 0) xStreamBufferSend(g_received, buf, n, 0);
 }
 
 void tuh_cdc_umount_cb(uint8_t idx) {
@@ -137,14 +169,20 @@ bool Max3421Link::begin() {
     pinMode(IRB_USB_CS, OUTPUT);
     digitalWrite(IRB_USB_CS, HIGH);
 
-    if (!g_usbHost.begin(1)) {
+    g_received = xStreamBufferCreate(kReceiveBufferSize, 1);
+    if (g_received == nullptr || !g_usbHost.begin(1)) {
         Serial.println("[usb] ERROR: MAX3421E init failed. Check SPI wiring and 3V3/5V power.");
+        return false;
+    }
+
+    if (!replaceInterruptTask()) {
+        Serial.println("[usb] ERROR: failed to replace the interrupt task.");
         return false;
     }
 
     g_serialHost.begin(115200);
 
-    // Same core as the library's interrupt task, and a lower priority. That task reports a finished transfer just before
+    // Same core as the interrupt task, and a lower priority. That task reports a finished transfer just before
     // it marks the USB chip as free. On another core this task could ask for the next transfer in between, and the
     // library then never starts it: the robot stayed unconnected or silent.
     BaseType_t ok =
@@ -200,11 +238,7 @@ int Max3421Link::read(uint8_t* buf, size_t max) {
     if (!isCdcMounted()) {
         return -1;
     }
-    if (!g_serialHost.available()) {
-        return 0;
-    }
-    size_t n = g_serialHost.read(buf, max);
-    return static_cast<int>(n);
+    return static_cast<int>(xStreamBufferReceive(g_received, buf, max, 0));
 }
 
 }  // namespace irb
