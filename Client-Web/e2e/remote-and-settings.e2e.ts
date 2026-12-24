@@ -84,6 +84,7 @@ test('turns /remote to landscape on an upright phone and keeps the sticks correc
   await page.mouse.up();
 
   // With the phone really in landscape the page is not turned, so up means forward again.
+  await expect.poll(async () => (await centerOf(steer)).x - (await centerOf(speed)).x).toBeGreaterThan(200);
   const landscapeCenter = await centerOf(speed);
   await page.mouse.move(landscapeCenter.x, landscapeCenter.y);
   await page.mouse.down();
