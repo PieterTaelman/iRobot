@@ -41,7 +41,7 @@ struct Finger {
 
 void test_stop_bar_works_on_every_page() {
     Finger f;
-    const Rect* tabs[] = {&kTabHome, &kTabDetails, &kTabTests};
+    const Rect* tabs[] = {&kTabHome, &kTabDetails, &kTabTag, &kTabTests};
     for (const Rect* tab : tabs) {
         f.tap(kReady, *tab);
         TEST_ASSERT_TRUE(f.step(kReady, 160, 210, true) == Action::Stop);
@@ -55,6 +55,21 @@ void test_stop_bar_works_on_every_page() {
     TEST_ASSERT_TRUE(f.ui.page() == Page::ConfirmDrive);
     // Also right after a page change, when normal buttons are still ignored.
     TEST_ASSERT_TRUE(f.step(kReady, 300, 185, true) == Action::Stop);
+}
+
+void test_tag_buttons_only_work_on_the_tag_page() {
+    Finger f;
+    f.tap(kReady, kTabTag);
+    f.none(kReady);
+    TEST_ASSERT_TRUE(f.ui.page() == Page::Tag);
+    TEST_ASSERT_TRUE(f.tap(kReady, kTagToggle) == Action::TagToggle);
+    TEST_ASSERT_TRUE(f.tap(kReady, kTagInside) == Action::TagInside);
+    TEST_ASSERT_TRUE(f.tap(kReady, kTagOutside) == Action::TagOutside);
+    // Measuring needs no robot, but while the robot moves the same touch is a stop.
+    TEST_ASSERT_TRUE(f.tap({false, false, false}, kTagToggle) == Action::TagToggle);
+    TEST_ASSERT_TRUE(f.tap(kMoving, kTagToggle) == Action::Stop);
+    f.tap(kReady, kTabHome);
+    TEST_ASSERT_TRUE(f.tap(kReady, kTagToggle) == Action::None);
 }
 
 void test_whole_screen_stops_while_moving() {
@@ -186,6 +201,7 @@ void test_motion_detector() {
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_stop_bar_works_on_every_page);
+    RUN_TEST(test_tag_buttons_only_work_on_the_tag_page);
     RUN_TEST(test_whole_screen_stops_while_moving);
     RUN_TEST(test_second_finger_also_stops);
     RUN_TEST(test_release_needs_a_full_hold);

@@ -33,7 +33,7 @@ constexpr Rect kBatteryBar{12, 102, 112, 16};
 
 // Places on a page for the mirror. A button takes three: the shape and two lines of text.
 enum Key : uint8_t {
-    kKeyTab = 0,  // three tabs, two places each
+    kKeyTab = 0,  // four tabs, two places each
     kKeyButton = 10,
     kKeyStop = 30,
     kKeyTitle = 40,
@@ -67,7 +67,7 @@ void setFont(int size) {
     }
 }
 
-bool isTab(Page page) { return page == Page::Home || page == Page::Details || page == Page::Tests; }
+bool isTab(Page page) { return page == Page::Home || page == Page::Details || page == Page::Tag || page == Page::Tests; }
 
 }  // namespace
 
@@ -182,6 +182,7 @@ void Core2Ui::drawTabs() {
     } tabs[] = {
         {touchui::kTabHome, "Home", Page::Home, Button::TabHome},
         {touchui::kTabDetails, "Details", Page::Details, Button::TabDetails},
+        {touchui::kTabTag, "Tag", Page::Tag, Button::TabTag},
         {touchui::kTabTests, "Tools", Page::Tests, Button::TabTests},
     };
     uint8_t key = kKeyTab;
@@ -195,7 +196,7 @@ void Core2Ui::drawTabs() {
     }
 }
 
-void Core2Ui::drawButtons() {
+void Core2Ui::drawButtons(const tag::View& tag) {
     const Page page = touch_.page();
     const Button pressed = touch_.pressed();
     if (page == Page::Tests) {
@@ -206,6 +207,14 @@ void Core2Ui::drawButtons() {
         drawButton(kKeyButton + 3, touchui::kDrive, "Drive", "1 m", colorOf(Button::Drive), color);
         drawButton(kKeyButton + 6, touchui::kReset, "Reset", "robot", colorOf(Button::Reset), color);
         drawButton(kKeyButton + 9, touchui::kWifi, "Wi-Fi", "setup", pressed == Button::Wifi ? kPressed : kBlue, kWhite);
+    } else if (page == Page::Tag) {
+        const auto colorOf = [&](Button b, bool on) { return pressed == b ? kPressed : on ? kBlue : kPanel; };
+        drawButton(kKeyButton, touchui::kTagToggle, tag.running ? "Stop" : "Start", nullptr,
+                   colorOf(Button::TagToggle, !tag.running), kWhite);
+        drawButton(kKeyButton + 3, touchui::kTagInside, "Inside", nullptr,
+                   colorOf(Button::TagInside, tag.place == tag::Place::Inside), kWhite);
+        drawButton(kKeyButton + 6, touchui::kTagOutside, "Outside", nullptr,
+                   colorOf(Button::TagOutside, tag.place == tag::Place::Outside), kWhite);
     } else if (page == Page::ConfirmDrive || page == Page::ConfirmReset || page == Page::ConfirmWifi) {
         drawButton(kKeyButton, touchui::kCancel, "Cancel", nullptr, pressed == Button::Cancel ? kPressed : kPanel, kWhite);
         const char* label = page == Page::ConfirmDrive ? "Drive" : page == Page::ConfirmReset ? "Reset" : "Restart";
@@ -249,7 +258,7 @@ void Core2Ui::drawFrame(const UiSnapshot& snap) {
         centered(kKeyTitle, title, 160, 34, 1, kWhite, kBlack);
         centered(kKeyDetail, detail, 160, 70, 0, kGrey, kBlack);
     }
-    drawButtons();
+    drawButtons(snap.dogTag);
     fill(kKeyStop, {0, touchui::kStopBar.y, 320, 60}, kRed, 8);
     centered(kKeyStop + 1, "STOP", 160, touchui::kStopBar.y + 30, 2, kWhite, kRed);
 }
@@ -365,6 +374,44 @@ void Core2Ui::drawDetails(const UiSnapshot& snap) {
                                         : std::string("USB: nothing on the cable"));
 }
 
+/// Measures only: nothing on this page decides whether the robot may drive.
+void Core2Ui::drawTag(const tag::View& tag) {
+    const uint32_t now = millis();
+    const uint32_t quietS = (now - tag.signalMs) / 1000;
+    std::string title = "Dog tag";
+    std::string detail = "Tap Start to look for the tag";
+    uint32_t color = kGrey;
+    if (tag.problem) {
+        title = "Bluetooth not started";
+        detail = tag.problem;
+        color = kAmber;
+    } else if (tag.running && tag.paused) {
+        title = "Paused";
+        detail = "Goes on when the robot stands still";
+        color = kAmber;
+    } else if (tag.running && !tag.haveSignal) {
+        title = "Looking for the tag...";
+        detail = format("Tags nearby: %lu   No answer: %lu", static_cast<unsigned long>(tag.known),
+                        static_cast<unsigned long>(tag.failedChecks));
+    } else if (tag.running) {
+        const bool quiet = quietS >= 15;
+        title = quiet ? "No signal" : format("%d dBm", tag.rssi);
+        detail = format("%lu s ago   Found %lux, new address %lu min ago", static_cast<unsigned long>(quietS),
+                        static_cast<unsigned long>(tag.recognised),
+                        static_cast<unsigned long>((now - tag.newAddressMs) / 60000));
+        color = quiet ? kAmber : kGreen;
+    }
+    drawText(0, 8, 48, 304, 1, color, kBlack, title);
+    drawText(1, 8, 72, 304, 0, kGrey, kBlack, detail);
+    const auto row = [](const char* name, const tag::PlaceView& p) {
+        if (p.count == 0) return format("%s: no data yet", name);
+        return format("%s: middle %d, %d to %d   (%lu)", name, p.middle, p.low, p.high,
+                      static_cast<unsigned long>(p.count));
+    };
+    drawText(2, 8, 90, 304, 0, kWhite, kBlack, row("Inside", tag.inside));
+    drawText(3, 8, 107, 304, 0, kWhite, kBlack, row("Outside", tag.outside));
+}
+
 void Core2Ui::render(const UiSnapshot& snap) {
     const uint32_t now = millis();
     if (!snap.haveSensors) checkPower(now);
@@ -380,18 +427,22 @@ void Core2Ui::render(const UiSnapshot& snap) {
     // No startWrite() around this: the USB module must get its turn on the shared SPI bus between the shapes.
     if (newPage) {
         drawFrame(snap);
-    } else if (pressed != drawnPressed_ || touch_.testsReady() != drawnReady_) {
+    } else if (pressed != drawnPressed_ || touch_.testsReady() != drawnReady_ || snap.dogTag.running != drawnTagRunning_ ||
+               snap.dogTag.place != drawnTagPlace_) {
         if (isTab(page)) drawTabs();
-        drawButtons();
+        drawButtons(snap.dogTag);
     }
     drawnOnce_ = true;
     drawnPage_ = page;
     drawnPressed_ = pressed;
     drawnReady_ = touch_.testsReady();
+    drawnTagRunning_ = snap.dogTag.running;
+    drawnTagPlace_ = snap.dogTag.place;
 
     switch (page) {
         case Page::Home: drawHome(snap); break;
         case Page::Details: drawDetails(snap); break;
+        case Page::Tag: drawTag(snap.dogTag); break;
         case Page::Tests:
             drawText(0, 8, 154, 304, 0, kWhite, kBlack, snap.lastStatus);
             break;

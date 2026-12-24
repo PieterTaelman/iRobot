@@ -11,8 +11,8 @@ Phase 2 spike firmware and shared `RoombaOI` library.
   watermark, emergency stop indicator) and buzzer alerts.
 - `src/main.cpp` — Phase 2 spike: 66 Hz Safe-mode control loop, touch-screen emergency stop, packet 100 sensor readout,
   beep and 1 m drive tests, Wi-Fi heap budget check.
-- `src/tagmeter/`, `lib/TagFinder/` — separate measuring program for the dog's Bluetooth tag, see
-  [Tag meter](#tag-meter-dog-inside-or-outside).
+- `src/tag/`, `lib/TagFinder/` — finds the dog's Bluetooth tag and measures its signal, see
+  [Tag tab](#tag-tab-dog-inside-or-outside).
 - `test/` — native unit tests (`pio test -e native`).
 
 ## Pins (§3.1)
@@ -46,33 +46,25 @@ pio run -e core2 -t upload -t monitor
 pio run -e core2_wifi -t upload
 ```
 
-## Tag meter (dog inside or outside)
+## Tag tab (dog inside or outside)
 
 The goal is that the robot only drives while the dog is outside. The dog wears a Fresh 'n Rebel tag that works with
-Apple Find My. The tag meter is a **separate program** that measures whether the signal tells inside from outside. It
-does not use the USB module and cannot drive the robot, and the robot firmware does not use the tag yet.
+Apple Find My. The **Tag** tab only measures whether the signal tells inside from outside. It does not decide yet whether
+the robot may drive.
 
-```bash
-# Put the tag meter on the Core2 (USB cable, it has no update over Wi-Fi)
-pio run -e tag_meter -t upload -t monitor
-
-# Put the robot firmware back (USB cable)
-pio run -e core2 -t upload
-```
-
-How it works: the tag changes its Bluetooth address regularly, so the program connects once to every new Find My address
+How it works: the tag changes its Bluetooth address regularly, so the Core2 connects once to every new Find My address
 with a signal of at least -85 dBm and reads the brand. After that it only listens. It cannot tell two tags of the same
 brand apart.
 
-1. Put the Core2 on a USB charger at the robot's dock and wait for a value in dBm. When the two ranges overlap there,
-   repeat the test near the garden door, where an extra receiver could hang.
+1. Leave the robot in its dock, open **Tag** and tap **Start**. This also clears the previous numbers.
 2. Tap **Inside** and carry the tag through the house for a few minutes. Include the farthest room.
 3. Tap **Outside** and do the same in the garden. Include the spot right behind the door.
 4. Compare the two ranges on the screen. They leave out the weakest and strongest 10 percent. Tap the lit button to
-   stop counting, or hold a button for 1.5 seconds to clear its numbers.
+   stop counting.
 5. Leave it on for an hour. **Found 2x** or more means that the tag was recognised again after a new address.
 
-Every measurement also goes to the serial port as CSV: `ms,place,rssi,message,addresses`.
+Bluetooth shares the radio with Wi-Fi. It is off until **Start**, it pauses while the robot moves or works and during an
+update, and it is not available during Wi-Fi setup. Check the heap line on **Details** while it runs.
 
 No signal must never count as "outside": an empty battery looks the same.
 

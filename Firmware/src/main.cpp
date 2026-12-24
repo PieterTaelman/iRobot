@@ -38,11 +38,12 @@
 #include "net/WifiSetup.h"
 #include "net/WifiUpdate.h"
 #include "store/MapStore.h"
+#include "tag/TagScanner.h"
 #include "ui/Core2Ui.h"
 
 namespace {
 
-constexpr const char* kFirmwareVersion = "0.8.0";
+constexpr const char* kFirmwareVersion = "0.9.0";
 constexpr uint32_t kStreamWatchdogMs = 3000;
 constexpr uint32_t kSensorTimeoutMs = 300;
 constexpr uint32_t kManualDeadmanMs = 300;
@@ -68,6 +69,7 @@ irb::WifiSetup g_wifi;
 irb::DirectServer g_direct;
 irb::ServerLink g_server;
 irb::UpdateLock g_update;
+irb::TagScanner g_tag;
 
 OIStreamParser g_parser;
 BannerInfo g_banner;
@@ -375,6 +377,25 @@ void handleUiAction(touchui::Action action) {
             setStatus("Stop released");
             g_ui.beepOk();
         }
+        return;
+    }
+
+    if (action == touchui::Action::TagToggle) {
+        // The open setup network and the update both need the radio and the memory for themselves.
+        if (g_tag.running()) {
+            g_tag.stop();
+        } else if (updating() || g_wifi.isApMode()) {
+            g_ui.beepError();
+            return;
+        } else {
+            g_tag.start();
+        }
+        g_ui.beepClick();
+        return;
+    }
+    if (action == touchui::Action::TagInside || action == touchui::Action::TagOutside) {
+        g_tag.choosePlace(action == touchui::Action::TagInside ? tag::Place::Inside : tag::Place::Outside);
+        g_ui.beepClick();
         return;
     }
 
@@ -707,6 +728,9 @@ void loop() {
     if (action != touchui::Action::None) g_sleep.used(now);
     keepAwakeOrWake(now, touchStatus.moving);
 
+    // Bluetooth shares the radio with Wi-Fi, so it is silent while the robot does anything.
+    g_tag.setPaused(touchStatus.moving || g_mode != ControlMode::Idle || g_recorder.active() || updating());
+
     // 2. Drain inbound commands from DirectServer / ServerLink.
     RawMsg in{};
     while (xQueueReceive(g_inboundQueue, &in, 0) == pdTRUE) {
@@ -845,6 +869,7 @@ void loop() {
     snap.controlledBy = g_server.isConnected() ? "Server" : (g_direct.hasClient() ? "App" : "-");
     snap.activity = activityName();
     snap.lastStatus = g_status;
+    snap.dogTag = g_tag.view();
     g_ui.render(snap);
     if (g_server.isConnected() && g_ui.mirror().shouldSend(now)) {
         enqueueOutbound(g_ui.mirror().takeJson(now));

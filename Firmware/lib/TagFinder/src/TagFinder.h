@@ -92,4 +92,33 @@ private:
     uint32_t count_ = 0;
 };
 
+/// Where the person says the tag is while measuring.
+enum class Place : uint8_t { None, Inside, Outside };
+
+struct PlaceView {
+    uint32_t count = 0;
+    int middle = 0;
+    int low = 0;  // 10 and 90 percent, so one odd measurement does not hide the difference between the places
+    int high = 0;
+};
+
+/// Everything the screen shows about the tag.
+struct View {
+    bool running = false;
+    bool paused = false;
+    const char* problem = nullptr;
+    bool haveSignal = false;
+    int rssi = 0;
+    uint32_t signalMs = 0;
+    uint32_t newAddressMs = 0;
+    uint32_t recognised = 0;
+    uint32_t known = 0;
+    uint32_t failedChecks = 0;
+    Place place = Place::None;
+    PlaceView inside;
+    PlaceView outside;
+};
+
+PlaceView summarize(const SignalStats& stats);
+
 }  // namespace tag

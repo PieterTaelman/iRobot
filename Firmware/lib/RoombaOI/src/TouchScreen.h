@@ -25,31 +25,52 @@ struct TouchPoint {
     bool justPressed = false;
 };
 
-enum class Page : uint8_t { Home, Details, Tests, ConfirmDrive, ConfirmReset, ConfirmWifi, Moving, Stopped };
+enum class Page : uint8_t { Home, Details, Tag, Tests, ConfirmDrive, ConfirmReset, ConfirmWifi, Moving, Stopped };
 
 enum class Button : uint8_t {
     None,
     TabHome,
     TabDetails,
+    TabTag,
     TabTests,
     Beep,
     Drive,
     Reset,
     Wifi,
+    TagToggle,
+    TagInside,
+    TagOutside,
     Cancel,
     Confirm,
     Release,
 };
 
-enum class Action : uint8_t { None, Stop, ReleaseStop, BeepTest, DriveOneMeter, SendReset, WifiSetup, Click, Refused };
+enum class Action : uint8_t {
+    None,
+    Stop,
+    ReleaseStop,
+    BeepTest,
+    DriveOneMeter,
+    SendReset,
+    WifiSetup,
+    TagToggle,
+    TagInside,
+    TagOutside,
+    Click,
+    Refused,
+};
 
-constexpr Rect kTabHome{0, 0, 106, 44};
-constexpr Rect kTabDetails{107, 0, 106, 44};
-constexpr Rect kTabTests{214, 0, 106, 44};
+constexpr Rect kTabHome{0, 0, 84, 44};
+constexpr Rect kTabDetails{85, 0, 94, 44};
+constexpr Rect kTabTag{180, 0, 62, 44};
+constexpr Rect kTabTests{243, 0, 77, 44};
 constexpr Rect kBeep{8, 52, 70, 92};
 constexpr Rect kDrive{86, 52, 70, 92};
 constexpr Rect kReset{164, 52, 70, 92};
 constexpr Rect kWifi{242, 52, 70, 92};
+constexpr Rect kTagToggle{8, 126, 92, 48};
+constexpr Rect kTagInside{108, 126, 98, 48};
+constexpr Rect kTagOutside{214, 126, 98, 48};
 constexpr Rect kCancel{8, 104, 148, 68};
 constexpr Rect kConfirm{164, 104, 148, 68};
 constexpr Rect kRelease{20, 116, 280, 96};
@@ -148,7 +169,13 @@ private:
         }
         if (kTabHome.contains(p.x, p.y)) return Button::TabHome;
         if (kTabDetails.contains(p.x, p.y)) return Button::TabDetails;
+        if (kTabTag.contains(p.x, p.y)) return Button::TabTag;
         if (kTabTests.contains(p.x, p.y)) return Button::TabTests;
+        if (page_ == Page::Tag) {
+            if (kTagToggle.contains(p.x, p.y)) return Button::TagToggle;
+            if (kTagInside.contains(p.x, p.y)) return Button::TagInside;
+            if (kTagOutside.contains(p.x, p.y)) return Button::TagOutside;
+        }
         if (page_ == Page::Tests) {
             if (kBeep.contains(p.x, p.y)) return Button::Beep;
             if (kDrive.contains(p.x, p.y)) return Button::Drive;
@@ -162,6 +189,10 @@ private:
         switch (button) {
             case Button::TabHome: base_ = Page::Home; return Action::Click;
             case Button::TabDetails: base_ = Page::Details; return Action::Click;
+            case Button::TabTag: base_ = Page::Tag; return Action::Click;
+            case Button::TagToggle: return Action::TagToggle;
+            case Button::TagInside: return Action::TagInside;
+            case Button::TagOutside: return Action::TagOutside;
             case Button::TabTests:
             case Button::Cancel: base_ = Page::Tests; return Action::Click;
             case Button::Beep: return testsReady_ ? Action::BeepTest : Action::Refused;
