@@ -95,3 +95,6 @@ jobs:
 
       - name: Build M5Stack Core2 firmware
         run: bash ../.github/scripts/run.sh pio run -e core2
+
+      - name: Build the tag meter
+        run: bash ../.github/scripts/run.sh pio run -e tag_meter
