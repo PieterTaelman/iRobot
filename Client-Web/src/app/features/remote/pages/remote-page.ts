@@ -1,4 +1,14 @@
-import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, computed, effect, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  OnDestroy,
+  OnInit,
+  computed,
+  effect,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { Dispatcher } from '@ngrx/signals/events';
 import { LandscapeStage } from '../../../core/device/landscape-stage';
@@ -159,7 +169,8 @@ import { AppSettingsStore } from '../../settings/data-access/app-settings-store'
           <button
             type="button"
             class="irb-touch cursor-pointer rounded-full border-0 bg-red-600 px-5 text-xs font-extrabold tracking-wide text-white shadow-lg transition-transform active:scale-95"
-            (click)="stop()"
+            (pointerdown)="stop()"
+            (click)="onStopClick($event)"
           >
             STOP
           </button>
@@ -190,6 +201,7 @@ export class RemotePage implements OnInit, OnDestroy {
   protected readonly link = inject(RobotLink);
 
   protected readonly switcherOpen = signal(false);
+  private readonly sticks = viewChild.required(DualJoystick);
   private readonly viewport = signal(this.readViewport());
   protected readonly joystickSize = computed(() => this.computeJoystickSize());
   protected readonly speedMmPerSec = signal(0);
@@ -303,17 +315,24 @@ export class RemotePage implements OnInit, OnDestroy {
     }
   }
 
+  /**
+   * Runs as soon as a finger touches STOP. A click is not enough: phones do not send one while another finger
+   * holds a stick, which is exactly when STOP is needed.
+   */
   protected stop(): void {
-    this.stopDriveLoop();
-    this.speedMmPerSec.set(0);
-    this.speedPercent.set(0);
+    this.letGoOfSticks();
     this.link.sendStop();
   }
 
+  /** Enter and screen readers send a click without a touch; after a touch the stop has already been sent. */
+  protected onStopClick(event: MouseEvent): void {
+    if (event.detail === 0) {
+      this.stop();
+    }
+  }
+
   protected dock(): void {
-    this.stopDriveLoop();
-    this.speedMmPerSec.set(0);
-    this.speedPercent.set(0);
+    this.letGoOfSticks();
     this.link.sendDock();
   }
 
@@ -321,6 +340,14 @@ export class RemotePage implements OnInit, OnDestroy {
     this.stopDriveLoop();
     this.link.sendDrive(0, 0);
     void this.router.navigateByUrl('/clean');
+  }
+
+  /** A finger that stays on a stick must not drive the robot again: it has to touch the stick anew. */
+  private letGoOfSticks(): void {
+    this.sticks().resetAll();
+    this.stopDriveLoop();
+    this.speedMmPerSec.set(0);
+    this.speedPercent.set(0);
   }
 
   private startDriveLoop(): void {

@@ -21,6 +21,9 @@ public:
 
     void release() { engaged_ = false; }
 
+    /// For a stop from the app: it does not latch, but a joystick that is still held must be let go first.
+    void ignoreHeldDrive() { waitForLetGo_ = true; }
+
     bool engaged() const { return engaged_; }
 
     /// Call for every drive command. Returns false when the command must be ignored.
