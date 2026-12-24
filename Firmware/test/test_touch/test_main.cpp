@@ -2,6 +2,7 @@
 // Run with: pio test -e native
 #include <unity.h>
 
+#include "HomePosition.h"
 #include "TouchScreen.h"
 
 using namespace touchui;
@@ -181,6 +182,54 @@ void test_wifi_setup_works_without_robot_but_asks_first() {
     TEST_ASSERT_TRUE(f.ui.page() == Page::Tests);
 }
 
+void test_set_home_asks_first() {
+    Finger f;
+    const Status noRobot{};
+    f.tap(noRobot, kTabTests);
+    TEST_ASSERT_TRUE(f.tap(noRobot, kSetHome) == Action::Click);
+    f.none(noRobot);
+    TEST_ASSERT_TRUE(f.ui.page() == Page::ConfirmHome);
+    TEST_ASSERT_TRUE(f.tap(noRobot, kConfirm) == Action::SetHome);
+    f.none(noRobot);
+    TEST_ASSERT_TRUE(f.ui.page() == Page::Tests);
+    // The question closes when the robot starts to move.
+    f.tap(noRobot, kSetHome);
+    f.none(noRobot);
+    f.none(kMoving);
+    f.none(noRobot);
+    TEST_ASSERT_TRUE(f.ui.page() == Page::Tests);
+}
+
+void test_home_only_in_the_dock_and_standing_still() {
+    HomeCheck c;
+    c.freshSensors = true;
+    c.charging = true;
+    TEST_ASSERT_NULL(homeRefusal(c));
+    c.charging = false;
+    TEST_ASSERT_NOT_NULL(homeRefusal(c));
+    c.charging = true;
+    c.freshSensors = false;
+    TEST_ASSERT_NOT_NULL(homeRefusal(c));
+    c.freshSensors = true;
+    c.moving = true;
+    TEST_ASSERT_NOT_NULL(homeRefusal(c));
+    c.moving = false;
+    c.busy = true;
+    TEST_ASSERT_NOT_NULL(homeRefusal(c));
+}
+
+void test_tools_buttons_do_not_overlap() {
+    const Rect* all[] = {&kBeep,       &kSetHome, &kReset,    &kWifi,   &kTabHome,
+                         &kTabDetails, &kTabTag,  &kTabTests, &kStopBar};
+    for (int y = 0; y < 240; ++y) {
+        for (int x = 0; x < 320; ++x) {
+            int hits = 0;
+            for (const Rect* r : all) hits += r->contains(x, y) ? 1 : 0;
+            TEST_ASSERT_TRUE(hits <= 1);
+        }
+    }
+}
+
 void test_sliding_off_cancels_a_tap() {
     Finger f;
     f.none(kReady, 500);
@@ -220,6 +269,9 @@ int main() {
     RUN_TEST(test_reset_needs_confirmation);
     RUN_TEST(test_tests_refused_when_not_ready);
     RUN_TEST(test_wifi_setup_works_without_robot_but_asks_first);
+    RUN_TEST(test_set_home_asks_first);
+    RUN_TEST(test_home_only_in_the_dock_and_standing_still);
+    RUN_TEST(test_tools_buttons_do_not_overlap);
     RUN_TEST(test_sliding_off_cancels_a_tap);
     RUN_TEST(test_motion_detector);
     return UNITY_END();

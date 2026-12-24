@@ -11,3 +11,11 @@ Navimow-style indoor mapping built on a dock-relative coordinate frame (`(0, 0)`
   - Paths (channels) require ≥ 2 points and width 200–1000 mm (default 400 mm); they can be driven freely to connect zones without endpoint proximity restrictions.
 - **Endpoints**: `/api/v1/maps` with child routes `/work-areas`, `/no-go-zones`, and `/channels`.
 - **Frontend**: `Client-Web/src/app/features/maps` (light blueprint editor displaying semi-transparent overlapping cleaning zones, forbidden areas, and paths with `+ Add Zone` on the selected map and delete actions; no `+ Draw No-Go` button) and `features/mapping` (full-screen **Create Zone** wizard with zone type selector for **Cleaning zone**, **Forbidden area**, or **Path**, optional **Zone name**, dual single-axis proportional joysticks, live traced path with start anchor/ring preview, free driving for paths, pose preservation on non-empty maps, `Reset start`, almost-closed detection that enables **Create & Save**, and API-confirmed saving, reusing the persisted Direct pairing token from `/settings`).
+
+## Moving the dock
+
+Zones, forbidden areas and paths are stored relative to the dock, not to the room. When the dock moves or turns, the
+whole map moves along with it, so forbidden areas no longer cover the right spot. **Set home** on the robot
+([steps](../../Firmware/README.md#setting-home-after-moving-the-dock)) puts the robot back at `(0, 0)`, but does not correct
+the map. Either put the dock back in its old place, or delete the old zones and record them again. Pause the schedules
+until then.

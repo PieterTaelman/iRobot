@@ -204,8 +204,10 @@ void Core2Ui::drawButtons(const tag::View& tag) {
         const uint32_t color = ready ? kWhite : kDisabledText;
         const auto colorOf = [&](Button b) { return !ready ? kPanel : pressed == b ? kPressed : kBlue; };
         drawButton(kKeyButton, touchui::kBeep, "Beep", nullptr, colorOf(Button::Beep), color);
-        drawButton(kKeyButton + 3, touchui::kReset, "Reset", "robot", colorOf(Button::Reset), color);
-        drawButton(kKeyButton + 6, touchui::kWifi, "Wi-Fi", "setup", pressed == Button::Wifi ? kPressed : kBlue, kWhite);
+        drawButton(kKeyButton + 3, touchui::kSetHome, "Set", "home", pressed == Button::SetHome ? kPressed : kBlue,
+                   kWhite);
+        drawButton(kKeyButton + 6, touchui::kReset, "Reset", "robot", colorOf(Button::Reset), color);
+        drawButton(kKeyButton + 9, touchui::kWifi, "Wi-Fi", "setup", pressed == Button::Wifi ? kPressed : kBlue, kWhite);
     } else if (page == Page::Tag) {
         const auto colorOf = [&](Button b, bool on) { return pressed == b ? kPressed : on ? kBlue : kPanel; };
         drawButton(kKeyButton, touchui::kTagToggle, tag.running ? "Stop" : "Start", nullptr,
@@ -214,9 +216,9 @@ void Core2Ui::drawButtons(const tag::View& tag) {
                    colorOf(Button::TagInside, tag.place == tag::Place::Inside), kWhite);
         drawButton(kKeyButton + 6, touchui::kTagOutside, "Outside", nullptr,
                    colorOf(Button::TagOutside, tag.place == tag::Place::Outside), kWhite);
-    } else if (page == Page::ConfirmReset || page == Page::ConfirmWifi) {
+    } else if (page == Page::ConfirmReset || page == Page::ConfirmWifi || page == Page::ConfirmHome) {
         drawButton(kKeyButton, touchui::kCancel, "Cancel", nullptr, pressed == Button::Cancel ? kPressed : kPanel, kWhite);
-        const char* label = page == Page::ConfirmReset ? "Reset" : "Restart";
+        const char* label = page == Page::ConfirmReset ? "Reset" : page == Page::ConfirmHome ? "Set home" : "Restart";
         drawButton(kKeyButton + 3, touchui::kConfirm, label, nullptr, pressed == Button::Confirm ? kPressed : kBlue,
                    kWhite);
     }
@@ -250,6 +252,9 @@ void Core2Ui::drawFrame(const UiSnapshot& snap) {
         if (page == Page::ConfirmWifi) {
             title = snap.wifiSetup ? "Leave Wi-Fi setup?" : "Open Wi-Fi setup?";
             detail = snap.wifiSetup ? "Restarts and tries the saved Wi-Fi." : "Restarts. Saved settings are kept.";
+        } else if (page == Page::ConfirmHome) {
+            title = "Set home here?";
+            detail = "The robot must stand in its dock.";
         }
         centered(kKeyTitle, title, 160, 34, 1, kWhite, kBlack);
         centered(kKeyDetail, detail, 160, 70, 0, kGrey, kBlack);

@@ -120,6 +120,19 @@ In Passive mode the robot falls asleep after about 5 minutes. The Core2 decides 
 
 The time and the battery limit are on the **Settings** page of the app, under **Robot sleep**. The Core2 keeps them.
 
+## Setting home after moving the dock
+
+Home is the (0, 0) that every map is measured from. The Core2 does not save it: it starts at (0, 0) at the place where
+the robot connects, and counts the wheels from there. After moving the dock, or when the position on the map is off:
+
+1. Put the robot in its dock and wait until it charges.
+2. On the **Tools** tab, tap **Set home** and confirm. **Details** then shows `X 0   Y 0`.
+
+The Core2 refuses it when the robot does not charge, moves, is busy or sends no sensor data. The line below the buttons
+tells which. **Reset robot** is something else: it restarts the Roomba.
+
+Set home does not change saved maps. See [what a moved dock does to a map](../Documentation/Mapping/README.md#moving-the-dock).
+
 ## No connection to the robot
 
 The bottom line of the **Details** tab tells how far the USB connection gets:

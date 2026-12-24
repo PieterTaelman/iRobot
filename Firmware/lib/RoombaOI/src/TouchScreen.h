@@ -25,7 +25,7 @@ struct TouchPoint {
     bool justPressed = false;
 };
 
-enum class Page : uint8_t { Home, Details, Tag, Tests, ConfirmReset, ConfirmWifi, Moving, Stopped };
+enum class Page : uint8_t { Home, Details, Tag, Tests, ConfirmReset, ConfirmWifi, ConfirmHome, Moving, Stopped };
 
 enum class Button : uint8_t {
     None,
@@ -36,6 +36,7 @@ enum class Button : uint8_t {
     Beep,
     Reset,
     Wifi,
+    SetHome,
     TagToggle,
     TagInside,
     TagOutside,
@@ -51,6 +52,7 @@ enum class Action : uint8_t {
     BeepTest,
     SendReset,
     WifiSetup,
+    SetHome,
     TagToggle,
     TagInside,
     TagOutside,
@@ -63,6 +65,7 @@ constexpr Rect kTabDetails{85, 0, 94, 44};
 constexpr Rect kTabTag{180, 0, 62, 44};
 constexpr Rect kTabTests{243, 0, 77, 44};
 constexpr Rect kBeep{8, 52, 70, 92};
+constexpr Rect kSetHome{86, 52, 70, 92};
 constexpr Rect kReset{164, 52, 70, 92};
 constexpr Rect kWifi{242, 52, 70, 92};
 constexpr Rect kTagToggle{8, 126, 92, 48};
@@ -139,8 +142,9 @@ public:
 private:
     void choosePage(const Status& status, uint32_t nowMs) {
         const bool confirmsTest = base_ == Page::ConfirmReset;
+        const bool confirmsOther = base_ == Page::ConfirmWifi || base_ == Page::ConfirmHome;
         const bool interrupted = status.stopped || status.moving;
-        if ((confirmsTest && (interrupted || !status.testsReady)) || (base_ == Page::ConfirmWifi && interrupted)) {
+        if ((confirmsTest && (interrupted || !status.testsReady)) || (confirmsOther && interrupted)) {
             base_ = Page::Tests;
         }
         const Page next = status.stopped ? Page::Stopped : status.moving ? Page::Moving : base_;
@@ -161,7 +165,7 @@ private:
     Button hit(const TouchPoint& p) const {
         if (page_ == Page::Moving) return Button::None;
         if (page_ == Page::Stopped) return kRelease.contains(p.x, p.y) ? Button::Release : Button::None;
-        if (page_ == Page::ConfirmReset || page_ == Page::ConfirmWifi) {
+        if (page_ == Page::ConfirmReset || page_ == Page::ConfirmWifi || page_ == Page::ConfirmHome) {
             if (kCancel.contains(p.x, p.y)) return Button::Cancel;
             return kConfirm.contains(p.x, p.y) ? Button::Confirm : Button::None;
         }
@@ -178,6 +182,7 @@ private:
             if (kBeep.contains(p.x, p.y)) return Button::Beep;
             if (kReset.contains(p.x, p.y)) return Button::Reset;
             if (kWifi.contains(p.x, p.y)) return Button::Wifi;
+            if (kSetHome.contains(p.x, p.y)) return Button::SetHome;
         }
         return Button::None;
     }
@@ -201,8 +206,14 @@ private:
                 // Also needed without a robot, so this one does not depend on testsReady.
                 base_ = Page::ConfirmWifi;
                 return Action::Click;
+            case Button::SetHome:
+                // Always opens: when home cannot be set, the status line tells why.
+                base_ = Page::ConfirmHome;
+                return Action::Click;
             case Button::Confirm: {
-                const Action action = base_ == Page::ConfirmWifi ? Action::WifiSetup : Action::SendReset;
+                const Action action = base_ == Page::ConfirmWifi   ? Action::WifiSetup
+                                      : base_ == Page::ConfirmHome ? Action::SetHome
+                                                                   : Action::SendReset;
                 base_ = Page::Tests;
                 return action;
             }
