@@ -1,4 +1,16 @@
-import { ChangeDetectionStrategy, Component, computed, input, output, signal, viewChild } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  input,
+  output,
+  signal,
+  untracked,
+  viewChild,
+} from '@angular/core';
+import { LandscapeStage } from '../../core/device/landscape-stage';
 import { AxisJoystick, AxisJoystickChange } from './axis-joystick';
 import { DualStickInput } from './drive-mixer';
 
@@ -16,7 +28,8 @@ import { DualStickInput } from './drive-mixer';
     class: 'flex w-full items-center justify-between gap-4 select-none touch-none',
     '(window:keydown)': 'onKeyDown($event)',
     '(window:keyup)': 'onKeyUp($event)',
-    '(window:blur)': 'onWindowBlur()',
+    '(window:blur)': 'releaseSticks()',
+    '(window:orientationchange)': 'releaseSticks()',
   },
   template: `
     <irb-axis-joystick
@@ -38,6 +51,8 @@ import { DualStickInput } from './drive-mixer';
   `,
 })
 export class DualJoystick {
+  private readonly stage = inject(LandscapeStage);
+
   readonly size = input<number>(176);
   readonly enableKeyboard = input<boolean>(true);
 
@@ -69,6 +84,14 @@ export class DualJoystick {
     const net = right - left;
     return net === 0 ? null : net;
   });
+
+  constructor() {
+    // A held finger points in another direction once the page turns, so let go instead of driving somewhere else.
+    effect(() => {
+      this.stage.rotated();
+      untracked(() => this.releaseSticks());
+    });
+  }
 
   resetAll(): void {
     this.throttlePointer = 0;
@@ -130,7 +153,7 @@ export class DualJoystick {
     this.emitCombined();
   }
 
-  protected onWindowBlur(): void {
+  protected releaseSticks(): void {
     if (this.pressedKeys().size > 0 || this.throttlePointerActive || this.turnPointerActive) {
       this.resetAll();
     }

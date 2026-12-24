@@ -10,6 +10,7 @@ import {
   output,
   viewChild,
 } from '@angular/core';
+import { LandscapeStage } from '../../core/device/landscape-stage';
 import { GeoPoint } from '../../core/robot-link/robot-link.models';
 import { AppSettingsStore } from '../../features/settings/data-access/app-settings-store';
 
@@ -132,6 +133,7 @@ const DARK_PALETTE: CanvasPalette = {
 })
 export class MapCanvas implements AfterViewInit {
   private readonly settings = inject(AppSettingsStore);
+  private readonly stage = inject(LandscapeStage);
   private readonly destroyRef = inject(DestroyRef);
 
   readonly height = input<number>(300);
@@ -642,8 +644,7 @@ export class MapCanvas implements AfterViewInit {
   }
 
   private localPoint(event: PointerEvent): { x: number; y: number } {
-    const rect = this.canvasRef().nativeElement.getBoundingClientRect();
-    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    return this.stage.localPoint(event, this.canvasRef().nativeElement);
   }
 
   private pointInPoly(p: GeoPoint, poly: readonly GeoPoint[]): boolean {

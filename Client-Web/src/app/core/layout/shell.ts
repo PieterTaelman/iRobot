@@ -6,6 +6,7 @@ import { Dispatcher } from '@ngrx/signals/events';
 import { ToastModule } from '@openng/optimus-ui/toast';
 import { filter } from 'rxjs';
 import { robotsPageEvents } from '../../features/robots/data-access/robots.events';
+import { LandscapeStage } from '../device/landscape-stage';
 import { RobotHub } from '../realtime/robot-hub';
 import { ActiveRobotSession } from '../robot-link/active-robot-session';
 import { RobotLink } from '../robot-link/robot-link';
@@ -30,6 +31,7 @@ export class Shell implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly dispatcher = inject(Dispatcher);
   private readonly destroyRef = inject(DestroyRef);
+  protected readonly stage = inject(LandscapeStage);
   protected readonly session = inject(ActiveRobotSession);
 
   protected readonly switcherOpen = signal(false);
@@ -71,20 +73,21 @@ export class Shell implements OnInit {
 
   ngOnInit(): void {
     this.dispatcher.dispatch(robotsPageEvents.loadRequested({ page: 1, pageSize: 25 }));
-    this.updateFullscreen();
+    this.updateLayout();
     this.router.events
       .pipe(
         filter((ev): ev is NavigationEnd => ev instanceof NavigationEnd),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe(() => this.updateFullscreen());
+      .subscribe(() => this.updateLayout());
   }
 
-  private updateFullscreen(): void {
+  private updateLayout(): void {
     let current = this.route;
     while (current.firstChild) {
       current = current.firstChild;
     }
     this.isFullscreen.set(current.snapshot.data['fullscreen'] === true);
+    this.stage.setLandscapePage(current.snapshot.data['landscape'] === true);
   }
 }
