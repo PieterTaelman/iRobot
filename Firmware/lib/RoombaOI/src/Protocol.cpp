@@ -66,6 +66,13 @@ bool parseInbound(const std::string& json, InboundMessage& out, std::string& err
     } else if (t == "run.stop") {
         out.type = InboundType::RunStop;
         out.runId = doc["runId"] | "";
+    } else if (t == "sleep.set") {
+        if (!doc["min"].is<int>() || !doc["bat"].is<int>()) {
+            error = "sleep.set needs min and bat";
+            return false;
+        }
+        out.type = InboundType::SleepSet;
+        out.sleep = SleepSettings::limited(doc["min"].as<int>(), doc["bat"].as<int>());
     } else {
         out.type = InboundType::Unknown;
     }
@@ -89,6 +96,9 @@ std::string encodeTelemetry(const TelemetryMessage& t) {
     out += jsonEscape(t.oiMode);
     std::snprintf(buf, sizeof buf, ",\"bump\":%d,\"cliff\":%d,\"drop\":%d", t.bump, t.cliff, t.wheelDrop);
     out += buf;
+
+    out += ",\"sleep\":{\"min\":" + std::to_string(t.sleep.awakeMinutes) +
+           ",\"bat\":" + std::to_string(t.sleep.minBatteryPercent) + "}";
 
     if (t.runActive) {
         out += ",\"run\":{\"runId\":" + jsonEscape(t.runId) +

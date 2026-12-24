@@ -37,6 +37,7 @@ describe('RobotLink', () => {
       stopRobot: vi.fn().mockResolvedValue(undefined),
       seekDock: vi.fn().mockResolvedValue(undefined),
       sendMappingCommand: vi.fn().mockResolvedValue(undefined),
+      setSleepSettings: vi.fn().mockResolvedValue(undefined),
     };
   }
 
@@ -56,6 +57,20 @@ describe('RobotLink', () => {
 
     link.sendStop();
     expect(mockHub.stopRobot).toHaveBeenCalledWith('bot-1');
+  });
+
+  it('sends the sleep settings of the active robot through the server', async () => {
+    const mockHub = createMockHub();
+
+    TestBed.configureTestingModule({
+      providers: [{ provide: RobotHub, useValue: mockHub }],
+    });
+
+    const link = TestBed.inject(RobotLink);
+    link.selectRobot('bot-1', null, null);
+    await link.sendSleepSettings({ awakeMinutes: 60, minBatteryPercent: 40 });
+
+    expect(mockHub.setSleepSettings).toHaveBeenCalledWith('bot-1', 60, 40);
   });
 
   it('forwards recordingPoints and recordingClosed only for the active robot and awaits sendMapping', async () => {

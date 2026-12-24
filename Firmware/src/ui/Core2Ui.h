@@ -45,6 +45,8 @@ public:
     void begin();
     touchui::Action poll(const touchui::Status& status);
     void render(const UiSnapshot& snap);
+    /// Takes the 5 V off the USB port for a moment, like a cable that is unplugged and plugged in.
+    void restartUsbPort();
     /// What is on the screen now, for the web app.
     ScreenMirror& mirror() { return mirror_; }
     void beepOk();
@@ -92,6 +94,8 @@ private:
     uint32_t lastDrawMs_ = 0;
     std::string power_;
     uint32_t lastPowerMs_ = 0;
+    bool portOff_ = false;
+    uint32_t portOffMs_ = 0;
 };
 
 }  // namespace irb

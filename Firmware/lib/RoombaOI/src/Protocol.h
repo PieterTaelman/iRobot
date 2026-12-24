@@ -10,6 +10,7 @@
 #include "MapData.h"
 #include "Odometry.h"
 #include "Recorder.h"
+#include "SleepKeeper.h"
 
 namespace proto {
 
@@ -28,6 +29,7 @@ enum class InboundType {
     MapSync,
     RunStart,
     RunStop,
+    SleepSet,
 };
 
 struct InboundMessage {
@@ -44,6 +46,7 @@ struct InboundMessage {
     bool cleaningMotors = true;
     MapData syncedMap;
     bool hasMap = false;
+    SleepSettings sleep;
 };
 
 struct TelemetryMessage {
@@ -66,6 +69,7 @@ struct TelemetryMessage {
     RecordKind recKind = RecordKind::None;
     size_t recCount = 0;
     bool recClosable = false;
+    SleepSettings sleep;
 };
 
 bool parseInbound(const std::string& json, InboundMessage& out, std::string& error);

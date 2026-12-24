@@ -158,6 +158,10 @@ static async Task ReceiveLoopAsync(
                 state.Dock();
                 break;
 
+            case "sleep.set":
+                state.SetSleep(root.GetProperty("min").GetInt32(), root.GetProperty("bat").GetInt32());
+                break;
+
             case "map.start":
                 state.ResetPoseForMapping();
                 break;
@@ -317,6 +321,8 @@ internal sealed class SimState
     private int _right;
     private DateTimeOffset _lastDriveAt = DateTimeOffset.MinValue;
     private int _battery = 92;
+    private int _sleepMinutes = 30;
+    private int _sleepBattery = 25;
 
     private string _recKind = "none";
     private bool _erasing;
@@ -362,6 +368,15 @@ internal sealed class SimState
             _y = 0;
             _theta = 0;
             _activeRunId = null;
+        }
+    }
+
+    public void SetSleep(int awakeMinutes, int minBatteryPercent)
+    {
+        lock (_lock)
+        {
+            _sleepMinutes = awakeMinutes;
+            _sleepBattery = minBatteryPercent;
         }
     }
 
@@ -608,6 +623,7 @@ internal sealed class SimState
                 bump = 0,
                 cliff = 0,
                 drop = 0,
+                sleep = new { min = _sleepMinutes, bat = _sleepBattery },
                 run = _activeRunId is null
                     ? null
                     : new

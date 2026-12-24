@@ -30,6 +30,7 @@
 #include "Protocol.h"
 #include "Recorder.h"
 #include "Sensors.h"
+#include "SleepKeeper.h"
 #include "TouchScreen.h"
 #include "link/Max3421Link.h"
 #include "net/DirectServer.h"
@@ -72,6 +73,7 @@ OIStreamParser g_parser;
 BannerInfo g_banner;
 Odometry g_odo;
 touchui::MotionDetector g_motion;
+SleepKeeper g_sleep;
 MapData g_map;
 MapRecorder g_recorder;
 Mission g_mission;
@@ -247,6 +249,33 @@ void checkTrial(uint32_t now, bool moving) {
     }
 }
 
+int batteryPercent() {
+    return g_sensors.capacity > 0 ? std::min(100, static_cast<int>(100L * g_sensors.charge / g_sensors.capacity)) : 0;
+}
+
+void keepAwakeOrWake(uint32_t now, bool moving) {
+    SleepKeeper::Input in;
+    in.connected = g_link.isCdcMounted();
+    in.silent = g_robotSilent;
+    in.busy = g_mode != ControlMode::Idle || g_recorder.active() || g_estop.engaged() || updating();
+    in.moving = moving;
+    in.charging = g_sensors.chargingSources != 0;
+    in.batteryPercent = batteryPercent();
+    switch (g_sleep.update(now, in)) {
+        case SleepKeeper::Step::StayAwake:
+            g_link.write({OI::Safe});
+            delay(50);
+            g_link.write({OI::Start});
+            Serial.println("[sleep] kept awake");
+            break;
+        case SleepKeeper::Step::Wake:
+            g_ui.restartUsbPort();
+            setStatus("Waking the robot...");
+            break;
+        case SleepKeeper::Step::None: break;
+    }
+}
+
 // The tests only start from standstill, so they never interrupt a run, a recording or manual driving.
 bool testsReady() {
     return !updating() && !g_estop.engaged() && g_mode == ControlMode::Idle && !g_recorder.active() &&
@@ -401,6 +430,8 @@ void handleInboundMessage(const std::string& json) {
         return;
     }
 
+    if (msg.type != proto::InboundType::MapSync) g_sleep.used(millis());
+
     switch (msg.type) {
         case proto::InboundType::Drive:
             if (!g_estop.allowDrive({msg.left, msg.right}, millis()) || updating()) break;
@@ -532,6 +563,11 @@ void handleInboundMessage(const std::string& json) {
             }
             break;
 
+        case proto::InboundType::SleepSet:
+            g_sleep.configure(msg.sleep);
+            setStatus(g_store.saveSleepSettings(msg.sleep) ? "Sleep settings saved" : "Sleep settings not saved");
+            break;
+
         default:
             break;
     }
@@ -542,9 +578,8 @@ void publishTelemetry() {
     t.pose = g_odo.pose();
     t.leftWheel = g_lastSentWheels.left;
     t.rightWheel = g_lastSentWheels.right;
-    t.batteryPercent = g_sensors.capacity > 0
-                           ? std::min(100, static_cast<int>(100L * g_sensors.charge / g_sensors.capacity))
-                           : 0;
+    t.batteryPercent = batteryPercent();
+    t.sleep = g_sleep.settings();
     t.oiMode = g_sensors.oiMode == 2 ? "safe" : (g_sensors.oiMode == 1 ? "passive" : "off");
     t.bump = g_sensors.bumpsWheeldrops & 0x03;
     t.wheelDrop = (g_sensors.bumpsWheeldrops >> 2) & 0x03;
@@ -613,6 +648,7 @@ void setup() {
     g_ui.begin();
     g_store.begin();
     g_store.loadConfig(g_cfg);
+    g_sleep.configure(g_store.loadSleepSettings());
 
     std::string mapErr;
     if (g_store.loadMap(g_map, mapErr)) {
@@ -668,6 +704,8 @@ void loop() {
     }
     handleUpdateRequest(touchStatus.moving);
     checkTrial(now, touchStatus.moving);
+    if (action != touchui::Action::None) g_sleep.used(now);
+    keepAwakeOrWake(now, touchStatus.moving);
 
     // 2. Drain inbound commands from DirectServer / ServerLink.
     RawMsg in{};
@@ -779,8 +817,9 @@ void loop() {
         g_fpsWindowFrames = g_parser.frames;
         static uint8_t windows = 0;
         if (cdcNow && ++windows % 10 == 0) {
-            Serial.printf("[app] %.1f sensor frames/s, %lu checksum errors\r\n", static_cast<double>(g_fps),
-                          static_cast<unsigned long>(g_parser.checksumErrors));
+            Serial.printf("[app] %.1f sensor frames/s, %lu checksum errors, battery %d%%, %s, charger %u\r\n",
+                          static_cast<double>(g_fps), static_cast<unsigned long>(g_parser.checksumErrors),
+                          batteryPercent(), oiModeName(g_sensors.oiMode), g_sensors.chargingSources);
         }
         g_fpsWindowStartMs = now;
     }
@@ -792,7 +831,7 @@ void loop() {
     snap.cdcMounted = cdcNow;
     snap.vid = g_link.vendorId();
     snap.pid = g_link.productId();
-    snap.haveSensors = g_haveSensors;
+    snap.haveSensors = g_haveSensors && !g_robotSilent;
     snap.sensors = g_sensors;
     snap.pose = g_odo.pose();
     snap.travelledMm = g_odo.travelled();

@@ -2,6 +2,7 @@ using Asp.Versioning;
 using Irb.Core.Application.UseCases.Remote.Commands.SeekDock;
 using Irb.Core.Application.UseCases.Remote.Commands.SendDrive;
 using Irb.Core.Application.UseCases.Remote.Commands.SendMapping;
+using Irb.Core.Application.UseCases.Remote.Commands.SetSleepSettings;
 using Irb.Core.Application.UseCases.Remote.Commands.StopRobot;
 using Irb.Core.Contracts.Remote;
 using Mediator;
@@ -43,6 +44,20 @@ public sealed class RemoteController(ISender sender) : ControllerBase
     public async Task<IActionResult> Dock(Guid robotId, CancellationToken cancellationToken)
     {
         await sender.Send(new SeekDockCommand(robotId), cancellationToken);
+        return NoContent();
+    }
+
+    [HttpPut("sleep")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> Sleep(
+        Guid robotId,
+        [FromBody] RobotSleepSettingsDto request,
+        CancellationToken cancellationToken)
+    {
+        await sender.Send(
+            new SetSleepSettingsCommand(robotId, request.AwakeMinutes, request.MinBatteryPercent),
+            cancellationToken);
         return NoContent();
     }
 

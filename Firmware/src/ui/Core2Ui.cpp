@@ -84,6 +84,12 @@ void Core2Ui::begin() {
     fillPage(kBlack);
 }
 
+void Core2Ui::restartUsbPort() {
+    portOff_ = true;
+    portOffMs_ = millis();
+    M5.Power.setExtOutput(false);
+}
+
 void Core2Ui::fillPage(uint32_t color) {
     M5.Display.fillScreen(color);
     mirror_.clear(color);
@@ -315,6 +321,11 @@ void Core2Ui::drawHome(const UiSnapshot& snap) {
 
 /// The robot's USB port only wakes up when the module gives it 5 V, which comes from the Core2.
 void Core2Ui::checkPower(uint32_t now) {
+    if (portOff_) {
+        if (now - portOffMs_ < kUsbPortOffMs) return;
+        portOff_ = false;
+        M5.Power.setExtOutput(true);
+    }
     if (!power_.empty() && now - lastPowerMs_ < 2000) return;
     lastPowerMs_ = now;
     // M5Unified turns the output on at the start, but skips that when the battery seems empty.

@@ -122,6 +122,13 @@ export class RobotHub {
     }
   }
 
+  async setSleepSettings(robotId: string, awakeMinutes: number, minBatteryPercent: number): Promise<void> {
+    if (this.connection?.state !== HubConnectionState.Connected) {
+      throw new Error('No connection to the server');
+    }
+    await this.connection.invoke('SetSleepSettings', robotId, awakeMinutes, minBatteryPercent);
+  }
+
   async sendMappingCommand(
     robotId: string,
     command: string,
