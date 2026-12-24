@@ -184,8 +184,15 @@ public sealed class RunsAndGatewayTests
             trail = new[] { new[] { 0, 0 }, new[] { 1500, 0 }, new[] { 1500, 1500 } },
         }, ct);
 
-        await Task.Delay(150, ct);
-        var finished = await _client.GetFromJsonAsync<CleaningRunDetailResponse>($"/api/v1/runs/{startedRun.Id}", JsonOptions, ct);
+        // The server handles the message in the background, and a slow build machine needs more time for that.
+        var runUrl = $"/api/v1/runs/{startedRun.Id}";
+        var finished = await _client.GetFromJsonAsync<CleaningRunDetailResponse>(runUrl, JsonOptions, ct);
+        for (var i = 0; i < 100 && finished?.Status != "Finished"; i++)
+        {
+            await Task.Delay(100, ct);
+            finished = await _client.GetFromJsonAsync<CleaningRunDetailResponse>(runUrl, JsonOptions, ct);
+        }
+
         finished.ShouldNotBeNull();
         finished.Status.ShouldBe("Finished");
         finished.Bumps.ShouldBe(2);
