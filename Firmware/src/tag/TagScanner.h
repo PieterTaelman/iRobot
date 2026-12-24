@@ -38,6 +38,7 @@ private:
     std::atomic<bool> clear_{false};
     std::atomic<tag::Place> place_{tag::Place::None};
     std::atomic<const char*> problem_{nullptr};
+    char memoryText_[48] = "";  // written and shown by the control loop only
     bool started_ = false;
 
     // Only used by the task.

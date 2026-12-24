@@ -12,8 +12,9 @@ namespace {
 
 constexpr uint32_t kConnectTimeoutMs = 3000;
 constexpr uint32_t kPublishMs = 250;
-// Wi-Fi, the server link and the live screen need memory left after Bluetooth takes its part.
-constexpr uint32_t kMinFreeHeap = 90 * 1024;
+// Bluetooth's own block is already set aside when the Core2 starts, and its lists live in PSRAM. What it still takes
+// from the internal memory is mostly the stacks of three tasks, about 25 KB. The rest stays free for Wi-Fi.
+constexpr uint32_t kMinFreeHeap = 50 * 1024;
 
 struct Sighting {
     uint64_t address;
@@ -41,7 +42,11 @@ void TagScanner::start() {
     problem_ = nullptr;
     if (!started_) {
         if (ESP.getFreeHeap() < kMinFreeHeap) {
-            problem_ = "Not enough free memory";
+            snprintf(memoryText_, sizeof memoryText_, "%lu KB memory free, %lu KB needed",
+                     static_cast<unsigned long>(ESP.getFreeHeap() / 1024),
+                     static_cast<unsigned long>(kMinFreeHeap / 1024));
+            problem_ = memoryText_;
+            Serial.printf("[tag] not started: %s\r\n", memoryText_);
             return;
         }
         if (!viewMutex_) viewMutex_ = xSemaphoreCreateMutex();
@@ -91,7 +96,10 @@ bool TagScanner::beginBluetooth() {
 }
 
 void TagScanner::run() {
+    const uint32_t heapBefore = ESP.getFreeHeap();
     const bool ready = beginBluetooth();
+    Serial.printf("[tag] Bluetooth %s, free memory %lu -> %lu KB\r\n", ready ? "started" : "FAILED",
+                  static_cast<unsigned long>(heapBefore / 1024), static_cast<unsigned long>(ESP.getFreeHeap() / 1024));
     if (!ready) {
         problem_ = "Restart the Core2 and try again";
         wanted_ = false;
