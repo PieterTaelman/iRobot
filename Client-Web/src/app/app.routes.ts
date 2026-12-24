@@ -22,6 +22,7 @@ export const routes: Routes = [
   },
   {
     path: 'clean',
+    data: { floatingNotice: true },
     loadComponent: () => import('./features/runs/pages/clean-page').then((m) => m.CleanPage),
   },
   {
@@ -30,6 +31,7 @@ export const routes: Routes = [
   },
   {
     path: 'settings',
+    data: { updateCard: true },
     loadComponent: () => import('./features/settings/pages/settings-page').then((m) => m.SettingsPage),
   },
   { path: '**', redirectTo: 'clean' },

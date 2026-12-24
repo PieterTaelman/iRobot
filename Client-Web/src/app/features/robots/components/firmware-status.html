@@ -1,0 +1,120 @@
+<div class="flex items-center gap-3" [class.flex-wrap]="state() === 'failed'">
+  <span
+    class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl"
+    [class]="
+      state() === 'failed'
+        ? 'bg-irb-danger-soft text-irb-danger'
+        : state() === 'done' || state() === 'latest'
+          ? 'bg-irb-ok-soft text-irb-ok'
+          : state() === 'unknown'
+            ? 'bg-irb-subtle text-irb-muted'
+            : 'bg-irb-accent-soft text-irb-accent'
+    "
+  >
+    @switch (state()) {
+      @case ('busy') {
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          class="h-5 w-5 animate-spin motion-reduce:animate-none"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.2"
+        >
+          <path stroke-linecap="round" stroke-linejoin="round" d="M20 12a8 8 0 1 1-2.6-5.9M20 4v4h-4" />
+        </svg>
+      }
+      @case ('failed') {
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          class="h-5 w-5"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.2"
+        >
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v5M12 16.5v.01M12 3l9.5 17h-19L12 3z" />
+        </svg>
+      }
+      @case ('available') {
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          class="h-5 w-5"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.2"
+        >
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v11M7 10.5l5 5 5-5M5 20h14" />
+        </svg>
+      }
+      @case ('unknown') {
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          class="h-5 w-5"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.2"
+        >
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 12h.01M12 12h.01M18 12h.01" />
+        </svg>
+      }
+      @default {
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          class="h-5 w-5"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.2"
+        >
+          <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+        </svg>
+      }
+    }
+  </span>
+
+  <div class="min-w-0 flex-1" aria-live="polite">
+    <div class="font-display text-[15px] leading-tight font-bold text-irb-text">{{ title() }}</div>
+    <div class="mt-0.5 text-xs leading-snug text-irb-muted">{{ detail() }}</div>
+  </div>
+
+  @if (canInstall()) {
+    <button
+      type="button"
+      class="irb-btn-primary min-h-12 shrink-0 px-4 text-sm"
+      [class.order-last]="state() === 'failed'"
+      [class.w-full]="state() === 'failed'"
+      [disabled]="store.busy()"
+      (click)="install()"
+    >
+      {{ state() === 'failed' ? 'Try again' : 'Install' }}
+    </button>
+  }
+  @if (closable() && state() !== 'busy') {
+    <button
+      type="button"
+      class="irb-touch -mr-2 -ml-2 flex shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent text-irb-muted"
+      [attr.aria-label]="state() === 'available' ? 'Later' : 'Close'"
+      (click)="closed.emit()"
+    >
+      <svg aria-hidden="true" viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2.2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M7 7l10 10M17 7L7 17" />
+      </svg>
+    </button>
+  }
+</div>
+
+@if (state() === 'busy') {
+  <div class="mt-3 flex gap-1.5" aria-hidden="true">
+    @for (segment of segments; track segment) {
+      <span
+        class="h-1.5 flex-1 rounded-full"
+        [class.bg-irb-accent]="$index <= progress()"
+        [class.bg-irb-subtle]="$index > progress()"
+        [class.animate-pulse]="$index === progress()"
+      ></span>
+    }
+  </div>
+}

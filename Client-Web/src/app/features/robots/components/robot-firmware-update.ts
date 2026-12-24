@@ -1,4 +1,3 @@
-import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { injectDispatch } from '@ngrx/signals/events';
@@ -6,16 +5,19 @@ import { ButtonModule } from '@openng/optimus-ui/button';
 import { InputTextModule } from '@openng/optimus-ui/inputtext';
 import { FirmwareStore } from '../data-access/firmware-store';
 import { firmwarePageEvents } from '../data-access/firmware.events';
+import { FirmwareStatus } from './firmware-status';
 
 /** Updates the M5Stack to the version on the server, or from a file when the server has none. */
 @Component({
   selector: 'irb-robot-firmware-update',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgTemplateOutlet, ReactiveFormsModule, ButtonModule, InputTextModule],
+  imports: [ReactiveFormsModule, ButtonModule, InputTextModule, FirmwareStatus],
   templateUrl: './robot-firmware-update.html',
 })
 export class RobotFirmwareUpdate {
   readonly robotId = input.required<string>();
+  /** Offers to choose a file when the server has no firmware. */
+  readonly allowFile = input(true);
 
   private readonly store = inject(FirmwareStore);
   private readonly dispatch = injectDispatch(firmwarePageEvents);
@@ -35,10 +37,6 @@ export class RobotFirmwareUpdate {
       const robotId = this.robotId();
       untracked(() => this.dispatch.releaseRequested(robotId));
     });
-  }
-
-  protected installRelease(): void {
-    this.dispatch.releaseInstallClicked(this.robotId());
   }
 
   protected chooseFile(event: Event): void {

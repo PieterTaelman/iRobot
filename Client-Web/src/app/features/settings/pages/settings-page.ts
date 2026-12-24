@@ -6,6 +6,7 @@ import { MessageService } from '@openng/optimus-ui/api';
 import { ActiveRobotSession } from '../../../core/robot-link/active-robot-session';
 import { RobotLink } from '../../../core/robot-link/robot-link';
 import { RobotSleepSettings } from '../../../core/robot-link/robot-link.models';
+import { RobotFirmwareUpdate } from '../../robots/components/robot-firmware-update';
 import { AppSettingsStore } from '../data-access/app-settings-store';
 import { settingsPageEvents } from '../data-access/settings.events';
 import { ThemePreference, TurnSensitivity } from '../data-access/settings.models';
@@ -14,7 +15,7 @@ import { ThemePreference, TurnSensitivity } from '../data-access/settings.models
 @Component({
   selector: 'irb-settings-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, RouterLink],
+  imports: [FormsModule, RouterLink, RobotFirmwareUpdate],
   template: `
     <section class="irb-page">
       <div class="flex items-center justify-between gap-3">
@@ -23,6 +24,10 @@ import { ThemePreference, TurnSensitivity } from '../data-access/settings.models
           <span class="irb-chip is-accent">{{ bot.name }}</span>
         }
       </div>
+
+      @if (session.activeRobot(); as bot) {
+        <irb-robot-firmware-update [robotId]="bot.id" [allowFile]="false" />
+      }
 
       <!-- Direct LAN connection & pairing token -->
       <div class="irb-card flex flex-col gap-4">

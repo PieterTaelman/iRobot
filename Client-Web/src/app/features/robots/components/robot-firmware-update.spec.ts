@@ -49,7 +49,7 @@ describe('RobotFirmwareUpdate', () => {
     fixture.detectChanges();
 
     expect(update).toHaveBeenCalledExactlyOnceWith({ robotId: 'bot-1', file, password: 'secret' });
-    expect(element().textContent).toContain('Sending the new version');
+    expect(element().textContent).toContain('Keep the M5Stack powered on');
     expect(button().disabled).toBe(true);
   });
 
@@ -70,7 +70,7 @@ describe('RobotFirmwareUpdate', () => {
     fixture.componentRef.setInput('robotId', 'bot-2');
     fixture.detectChanges();
 
-    expect(element().textContent).not.toContain('Sending the new version');
+    expect(element().textContent).not.toContain('Keep the M5Stack powered on');
     expect(button().disabled).toBe(true);
   });
 
@@ -79,7 +79,7 @@ describe('RobotFirmwareUpdate', () => {
     open();
     expect(element().querySelector('#firmware-file')).toBeNull();
 
-    (element().querySelector('p-button button') as HTMLButtonElement).click();
+    (element().querySelector('button') as HTMLButtonElement).click();
 
     expect(installRelease).toHaveBeenCalledExactlyOnceWith('bot-1');
   });
@@ -88,7 +88,15 @@ describe('RobotFirmwareUpdate', () => {
     release = { version: '0.9.1', installedVersion: '0.9.1', updateAvailable: false };
     open();
 
-    expect(element().textContent).toContain('This is the latest version.');
+    expect(element().textContent).toContain('Up to date');
     expect(element().querySelector('button')).toBeNull();
+  });
+
+  it('does not ask for a file on the settings page', () => {
+    open();
+    fixture.componentRef.setInput('allowFile', false);
+    fixture.detectChanges();
+
+    expect(element().textContent).toBe('');
   });
 });

@@ -1,27 +1,9 @@
-@if (release()?.version; as version) {
-  <div class="irb-card flex flex-col gap-3">
-    <div class="text-sm font-bold text-irb-text">M5Stack software</div>
-    <p class="m-0 text-xs text-irb-muted">Installed: {{ release()?.installedVersion ?? 'unknown' }}</p>
-    @if (release()?.updateAvailable) {
-      <p class="m-0 text-xs text-irb-muted">
-        Version {{ version }} is ready. The robot must stand still. If the new version does not work, the M5Stack goes
-        back to the previous one.
-      </p>
-      <p-button
-        [label]="'Install ' + version"
-        [loading]="busy()"
-        [disabled]="busy()"
-        styleClass="w-full"
-        (onClick)="installRelease()"
-      />
-    } @else if (release()?.installedVersion) {
-      <p class="m-0 text-xs text-irb-muted">This is the latest version.</p>
-    } @else {
-      <p class="m-0 text-xs text-irb-muted">Connect the robot first, so the server knows its version.</p>
-    }
-    <ng-container [ngTemplateOutlet]="status" />
-  </div>
-} @else if (release()) {
+@if (release()?.version) {
+  <section aria-label="Robot software" class="irb-card flex flex-col gap-3">
+    <h2 class="m-0 text-sm font-bold text-irb-text">Robot software</h2>
+    <irb-firmware-status [robotId]="robotId()" />
+  </section>
+} @else if (release() && allowFile()) {
   <!-- Only for a server without firmware: a file could also hold an older version. -->
   <form [formGroup]="form" (ngSubmit)="submit()" class="irb-card flex flex-col gap-3">
     <div class="text-sm font-bold text-irb-text">Update the M5Stack</div>
@@ -64,16 +46,14 @@
       styleClass="w-full"
     />
 
-    <ng-container [ngTemplateOutlet]="status" />
+    <div aria-live="polite" class="text-xs font-semibold">
+      @if (error(); as reason) {
+        <span class="text-irb-danger">{{ reason }}</span>
+      } @else if (statusText()) {
+        <span [class.text-irb-ok]="step() === 'done'" [class.text-irb-text]="step() !== 'done'">{{
+          statusText()
+        }}</span>
+      }
+    </div>
   </form>
 }
-
-<ng-template #status>
-  <div aria-live="polite" class="text-xs font-semibold">
-    @if (error(); as reason) {
-      <span class="text-irb-danger">{{ reason }}</span>
-    } @else if (statusText()) {
-      <span [class.text-irb-ok]="step() === 'done'" [class.text-irb-text]="step() !== 'done'">{{ statusText() }}</span>
-    }
-  </div>
-</ng-template>
