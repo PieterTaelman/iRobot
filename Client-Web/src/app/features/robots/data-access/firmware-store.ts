@@ -30,9 +30,9 @@ const initialState: FirmwareState = {
 
 const STEP_TEXTS: Record<FirmwareStep, string> = {
   idle: '',
-  sending: 'Sending the new version. Keep the M5Stack powered on.',
-  restarting: 'The M5Stack restarts with the new version.',
-  trial: 'The new version runs. The M5Stack tests it for 30 seconds.',
+  sending: 'Sending. Keep the M5Stack powered on.',
+  restarting: 'The M5Stack restarts.',
+  trial: 'Almost done. The M5Stack checks the new version.',
   done: 'The new version is installed and works.',
   failed: '',
 };

@@ -2,6 +2,7 @@ import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { HubConnectionState } from '@microsoft/signalr';
 import { Dispatcher } from '@ngrx/signals/events';
+import { MessageService } from '@openng/optimus-ui/api';
 import { Subject, of } from 'rxjs';
 import { RobotHub } from '../../../core/realtime/robot-hub';
 import { robotHubEvents } from '../../../core/realtime/robot-hub.events';
@@ -19,13 +20,12 @@ describe('FirmwareNotice', () => {
   const text = () => (fixture.nativeElement as HTMLElement).textContent;
   const button = (label: string) =>
     Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button')).find(
-      (b) => b.textContent?.trim() === label,
+      (b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === label,
     );
 
   function create(): void {
     fixture = TestBed.createComponent(FirmwareNotice);
     fixture.componentRef.setInput('robotId', 'bot-1');
-    fixture.componentRef.setInput('robotName', 'Roomba');
     fixture.detectChanges();
   }
 
@@ -37,6 +37,7 @@ describe('FirmwareNotice', () => {
     TestBed.configureTestingModule({
       providers: [
         { provide: FirmwareUpdater, useValue: { installRelease, getRelease: () => of(release) } },
+        MessageService,
         { provide: RobotHub, useValue: { state: hubState } },
       ],
     });
@@ -44,12 +45,12 @@ describe('FirmwareNotice', () => {
 
   it('announces a new version and installs it after a tap', () => {
     create();
-    expect(text()).toContain('Version 0.10.0 is ready, you have 0.9.1');
+    expect(text()).toContain('Update 0.10.0You have 0.9.1');
 
     button('Install')?.click();
     fixture.detectChanges();
     expect(installRelease).toHaveBeenCalledExactlyOnceWith('bot-1');
-    expect(text()).toContain('Sending the new version');
+    expect(text()).toContain('Updating to 0.10.0');
 
     progress.next({ step: 'done' });
     fixture.detectChanges();
@@ -77,7 +78,7 @@ describe('FirmwareNotice', () => {
     fixture.detectChanges();
     hubState.set(HubConnectionState.Connected);
     fixture.detectChanges();
-    expect(text()).toContain('Version 0.11.0 is ready');
+    expect(text()).toContain('Update 0.11.0');
   });
 
   it('disappears when the robot connects with the latest version', () => {
@@ -86,6 +87,35 @@ describe('FirmwareNotice', () => {
     TestBed.inject(Dispatcher).dispatch(
       robotHubEvents.robotConnectionChanged({ robotId: 'bot-1', connected: true, timestamp: '' }),
     );
+    fixture.detectChanges();
+
+    expect(text()).toBe('');
+  });
+
+  it('hides the good result by itself', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      create();
+      release = { version: '0.10.0', installedVersion: '0.10.0', updateAvailable: false };
+      button('Install')?.click();
+      progress.next({ step: 'done' });
+      TestBed.inject(Dispatcher).dispatch(
+        robotHubEvents.robotConnectionChanged({ robotId: 'bot-1', connected: true, timestamp: '' }),
+      );
+      fixture.detectChanges();
+      expect(text()).toContain('Updated to 0.10.0');
+
+      vi.advanceTimersByTime(8000);
+      fixture.detectChanges();
+      expect(text()).toBe('');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stays away on a page with its own update card', () => {
+    create();
+    fixture.componentRef.setInput('muted', true);
     fixture.detectChanges();
 
     expect(text()).toBe('');

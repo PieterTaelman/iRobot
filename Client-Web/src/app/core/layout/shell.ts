@@ -6,6 +6,7 @@ import { Dispatcher } from '@ngrx/signals/events';
 import { ToastModule } from '@openng/optimus-ui/toast';
 import { filter } from 'rxjs';
 import { FirmwareNotice } from '../../features/robots/components/firmware-notice';
+import { FirmwareStore } from '../../features/robots/data-access/firmware-store';
 import { robotsPageEvents } from '../../features/robots/data-access/robots.events';
 import { LandscapeStage } from '../device/landscape-stage';
 import { RobotHub } from '../realtime/robot-hub';
@@ -28,6 +29,7 @@ interface NavTab {
 export class Shell implements OnInit {
   private readonly hub = inject(RobotHub);
   private readonly link = inject(RobotLink);
+  private readonly firmware = inject(FirmwareStore);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly dispatcher = inject(Dispatcher);
@@ -37,8 +39,15 @@ export class Shell implements OnInit {
 
   protected readonly switcherOpen = signal(false);
   protected readonly isFullscreen = signal(false);
-  /** The robot page has its own card for updates. */
+  /** The robot page and the settings have their own card for updates. */
   protected readonly hasUpdateCard = signal(false);
+  /** Over the map instead of above it, so the buttons at the bottom stay in view. */
+  protected readonly floatingNotice = signal(false);
+  /** Keeps an update findable after "Later". */
+  protected readonly updateWaiting = computed(() => {
+    const robot = this.session.activeRobot();
+    return robot !== null && this.firmware.releases()[robot.id]?.updateAvailable === true;
+  });
 
   protected readonly tabs: readonly NavTab[] = [
     { id: 'home', label: 'Home', route: '/clean' },
@@ -91,6 +100,7 @@ export class Shell implements OnInit {
       current = current.firstChild;
     }
     this.isFullscreen.set(current.snapshot.data['fullscreen'] === true);
+    this.floatingNotice.set(current.snapshot.data['floatingNotice'] === true);
     this.hasUpdateCard.set(current.snapshot.data['updateCard'] === true);
     this.stage.setLandscapePage(current.snapshot.data['landscape'] === true);
   }

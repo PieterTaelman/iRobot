@@ -88,12 +88,13 @@ No signal must never count as "outside": an empty battery looks the same.
 
 Every merge to `main` builds the firmware and delivers it with the server
 ([setup](../Documentation/Deployment/README.md#5-robot-updates-in-the-app)). When its `kFirmwareVersion` (`src/main.cpp`)
-is higher than the version on the Core2, the app shows **New update** with an **Install** button. Then the server signs
+is higher than the version on the Core2, the app shows **Update** with an **Install** button. Then the server signs
 the file and sends it. No computer is needed.
 
 - The app only installs the latest version, which contains all earlier changes.
 - Raise `kFirmwareVersion` with every firmware change, or nobody sees the update. CI checks this.
-- **Later** hides the notice until there is a newer version. The robot page keeps the button.
+- The cross (**Later**) hides the notice until there is a newer version. **Settings** > **Robot software** and the robot
+  page keep the button.
 - Locking the phone does not stop the update.
 
 When the server has no firmware, the robot page asks for a file instead:

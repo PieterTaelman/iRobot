@@ -92,5 +92,7 @@ classDiagram
 - `features/robots`: `RobotsStore` (NgRx SignalStore + Events + `withApiErrors()`), list view with search and live
   SignalR reload on `robotChanged`, detail view for registering/updating a robot and rotating its API key.
 - `irb-firmware-notice` in the shell: announces a new version on every page except full-screen ones, installs it and shows
-  the progress. `irb-robot-firmware-update` does the same on the detail view; without firmware on the server it signs and
-  sends a `firmware.bin` from the browser (`FirmwareStore`, `FirmwareUpdater`). See `Firmware/README.md` for the steps.
+  the progress. A good result disappears after 8 seconds. After **Later** the update stays available under
+  **Settings** > **Robot software**, with a dot on the Settings tab. `irb-robot-firmware-update` shows that card on the
+  settings and the detail view; without firmware on the server the detail view signs and sends a `firmware.bin` from the
+  browser (`FirmwareStore`, `FirmwareUpdater`). Both use `irb-firmware-status`. See `Firmware/README.md` for the steps.

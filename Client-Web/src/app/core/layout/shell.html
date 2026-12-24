@@ -42,10 +42,15 @@
     </header>
 
     <main
-      class="min-h-[calc(100dvh-var(--irb-topbar-height))] pb-[calc(var(--irb-tabbar-height)+env(safe-area-inset-bottom))]"
+      class="relative min-h-[calc(100dvh-var(--irb-topbar-height))] pb-[calc(var(--irb-tabbar-height)+env(safe-area-inset-bottom))]"
     >
-      @if (!hasUpdateCard() && session.activeRobot(); as robot) {
-        <irb-firmware-notice [robotId]="robot.id" [robotName]="robot.name" />
+      @if (session.activeRobot(); as robot) {
+        <irb-firmware-notice
+          [robotId]="robot.id"
+          [muted]="hasUpdateCard()"
+          class="px-3"
+          [class]="floatingNotice() ? 'pointer-events-none absolute inset-x-0 z-10' : ''"
+        />
       }
       <router-outlet />
     </main>
@@ -58,7 +63,7 @@
         <a
           [routerLink]="tab.route"
           routerLinkActive="!text-irb-accent"
-          class="irb-touch flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-semibold text-irb-muted no-underline transition-colors"
+          class="irb-touch relative flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-semibold text-irb-muted no-underline transition-colors"
         >
           @switch (tab.id) {
             @case ('home') {
@@ -140,6 +145,12 @@
             }
           }
           <span>{{ tab.label }}</span>
+          @if (tab.id === 'settings' && updateWaiting()) {
+            <span
+              class="absolute top-2 left-1/2 ml-2 h-2.5 w-2.5 rounded-full bg-irb-accent ring-2 ring-irb-panel"
+            ></span>
+            <span class="sr-only">, robot update ready</span>
+          }
         </a>
       }
     </nav>
