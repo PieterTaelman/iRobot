@@ -7,7 +7,8 @@ namespace Irb.Core.IntegrationTests.Infrastructure;
 
 /// <summary>
 /// Behaves like the update page in Firmware/src/net/WifiUpdate.cpp, down to the raw socket: it never answers
-/// "100 Continue" and closes the connection after a refusal without reading the file.
+/// "100 Continue", looks at a POST only once the first byte of the file is there (so does the ESP32 web server), and
+/// closes the connection after a refusal without reading the rest.
 /// </summary>
 internal sealed class FakeUpdatePage : IDisposable
 {
@@ -85,8 +86,12 @@ internal sealed class FakeUpdatePage : IDisposable
             return;
         }
 
+        var body = new byte[int.Parse(headers["Content-Length"], System.Globalization.CultureInfo.InvariantCulture)];
+        await stream.ReadExactlyAsync(body.AsMemory(0, 1));
+
         if (headers["X-Auth"] != Sign(Password, _nonce, headers["X-Sha256"]))
         {
+            await Task.Delay(500);
             await WriteAsync(stream, "403 Forbidden", "Wrong update password");
             return;
         }
@@ -97,8 +102,7 @@ internal sealed class FakeUpdatePage : IDisposable
             return;
         }
 
-        var body = new byte[int.Parse(headers["Content-Length"], System.Globalization.CultureInfo.InvariantCulture)];
-        await stream.ReadExactlyAsync(body);
+        await stream.ReadExactlyAsync(body.AsMemory(1));
         Installed = body;
         await WriteAsync(stream, "200 OK", "Update received, restarting");
     }

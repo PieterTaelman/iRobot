@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Sockets;
 using System.Text.Json;
 using Irb.Core.Application.Common.Abstractions;
 using Irb.Core.Contracts.Robots;
@@ -10,7 +11,7 @@ namespace Irb.WebApi.Gateway;
 
 /// <summary>
 /// Uses the update page of the M5Stack (GET and POST /update, see Firmware/src/net/WifiUpdate.h).
-/// It has its own HttpClient: the shared defaults retry requests and stop after 30 seconds, and an upload may do neither.
+/// It has its own HttpClient, because the shared defaults retry requests. <see cref="FirmwareUpload"/> sends the file.
 /// </summary>
 public sealed class RobotFirmwareClient(RobotGateway gateway, ILogger<RobotFirmwareClient> logger)
     : IRobotFirmwareClient, IDisposable
@@ -20,9 +21,6 @@ public sealed class RobotFirmwareClient(RobotGateway gateway, ILogger<RobotFirmw
 
     private static readonly TimeSpan InfoTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan InstallTimeout = TimeSpan.FromMinutes(2);
-    // The M5Stack takes up to 2 seconds to refuse an update. Waiting for that before the file is sent keeps its answer
-    // readable: it closes the connection right after a refusal.
-    private static readonly TimeSpan RefusalWait = TimeSpan.FromSeconds(3);
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -36,7 +34,6 @@ public sealed class RobotFirmwareClient(RobotGateway gateway, ILogger<RobotFirmw
         // The M5Stack only accepts small request headers.
         ActivityHeadersPropagator = null,
         ConnectTimeout = InfoTimeout,
-        Expect100ContinueTimeout = RefusalWait,
     })
     {
         Timeout = Timeout.InfiniteTimeSpan,
@@ -111,30 +108,22 @@ public sealed class RobotFirmwareClient(RobotGateway gateway, ILogger<RobotFirmw
         timeout.CancelAfter(InstallTimeout);
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Post, known.Address)
-            {
-                Content = new ReadOnlyMemoryContent(image.Content),
-            };
-            request.Headers.ConnectionClose = true;
-            request.Headers.ExpectContinue = true;
-            request.Headers.Add("X-Sha256", image.Sha256);
-            request.Headers.Add("X-Auth", signature);
-
-            using var response = await _http.SendAsync(request, timeout.Token);
-            if (response.IsSuccessStatusCode)
+            var (status, text) = await FirmwareUpload.SendAsync(known.Address, image, signature, timeout.Token);
+            if (status == HttpStatusCode.OK)
             {
                 logger.LogInformation(
                     "Sent firmware {Sha256} ({Size} bytes) to robot {RobotId}.", image.Sha256, image.Content.Length, robot.Id);
                 return;
             }
 
-            throw new DomainException(response.StatusCode switch
+            logger.LogWarning("Robot {RobotId} refused firmware: {Status} {Text}", robot.Id, (int)status, text);
+            throw new DomainException(status switch
             {
                 HttpStatusCode.Forbidden =>
                     "The M5Stack refused the update: the update password is wrong, or sending took longer than a minute.",
                 HttpStatusCode.Conflict =>
                     "The M5Stack refused the update: the robot is moving or busy. Let it stand still and try again.",
-                _ => $"The M5Stack did not install the update: {await response.Content.ReadAsStringAsync(timeout.Token)}",
+                _ => $"The M5Stack did not install the update: {text}",
             });
         }
         catch (Exception exception) when (IsConnectionProblem(exception, cancellationToken))
@@ -169,7 +158,7 @@ public sealed class RobotFirmwareClient(RobotGateway gateway, ILogger<RobotFirmw
     }
 
     private static bool IsConnectionProblem(Exception exception, CancellationToken cancellationToken) =>
-        exception is HttpRequestException or IOException
+        exception is HttpRequestException or IOException or SocketException
         || (exception is OperationCanceledException && !cancellationToken.IsCancellationRequested);
 
     private sealed record KnownFirmware(Uri Address, bool Confirmed);
