@@ -3,11 +3,13 @@ import {
   Component,
   ElementRef,
   computed,
+  inject,
   input,
   output,
   signal,
   viewChild,
 } from '@angular/core';
+import { LandscapeStage } from '../../core/device/landscape-stage';
 
 export interface AxisJoystickChange {
   value: number;
@@ -180,6 +182,8 @@ export interface AxisJoystickChange {
   `,
 })
 export class AxisJoystick {
+  private readonly stage = inject(LandscapeStage);
+
   readonly axis = input.required<'vertical' | 'horizontal'>();
   readonly size = input<number>(176);
   readonly label = input<string>('');
@@ -265,16 +269,10 @@ export class AxisJoystick {
   }
 
   private updateFromEvent(event: PointerEvent): void {
-    const rect = this.padRef().nativeElement.getBoundingClientRect();
-    const travel = Math.max(24, rect.width / 2 - 42);
-    let raw = 0;
-    if (this.isVertical()) {
-      const centerY = rect.top + rect.height / 2;
-      raw = -(event.clientY - centerY) / travel;
-    } else {
-      const centerX = rect.left + rect.width / 2;
-      raw = (event.clientX - centerX) / travel;
-    }
+    const point = this.stage.localPoint(event, this.padRef().nativeElement);
+    const center = this.size() / 2;
+    const travel = Math.max(24, center - 42);
+    const raw = (this.isVertical() ? center - point.y : point.x - center) / travel;
     const clamped = Math.max(-1, Math.min(1, raw));
     this.pointerValue.set(clamped);
     this.axisChange.emit({ value: clamped, active: true });

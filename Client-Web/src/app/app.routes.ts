@@ -8,7 +8,7 @@ export const routes: Routes = [
   },
   {
     path: 'remote',
-    data: { fullscreen: true },
+    data: { fullscreen: true, landscape: true },
     loadComponent: () => import('./features/remote/pages/remote-page').then((m) => m.RemotePage),
   },
   {

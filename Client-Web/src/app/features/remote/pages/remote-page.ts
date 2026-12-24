@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { Dispatcher } from '@ngrx/signals/events';
+import { LandscapeStage } from '../../../core/device/landscape-stage';
 import { WakeLockService } from '../../../core/device/wake-lock';
 import { RobotSwitcherSheet } from '../../../core/layout/robot-switcher-sheet';
 import { ActiveRobotSession } from '../../../core/robot-link/active-robot-session';
@@ -18,6 +19,7 @@ import { AppSettingsStore } from '../../settings/data-access/app-settings-store'
  * Full-screen Navimow-style dual single-axis remote controller.
  * - Left stick (vertical): Front / Back throttle & proportional speed
  * - Right stick (horizontal): Left / Right steering (zero-turn when centered)
+ * Always landscape: on an upright phone the shell turns the page (see LandscapeStage).
  * Direct pairing token and driving sensitivity live in /settings.
  */
 @Component({
@@ -25,12 +27,12 @@ import { AppSettingsStore } from '../../settings/data-access/app-settings-store'
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, MapCanvas, DualJoystick, RobotSwitcherSheet],
   host: {
-    class: 'block h-dvh w-full overflow-hidden',
+    class: 'block h-full w-full overflow-hidden',
     '(window:resize)': 'onResize()',
     '(document:visibilitychange)': 'onVisibilityChange()',
   },
   template: `
-    <div class="irb-grid-bg relative h-dvh w-full overflow-hidden">
+    <div class="irb-grid-bg @container relative h-full w-full overflow-hidden">
       <!-- Background live map & robot pose -->
       <div class="absolute inset-0">
         <irb-map-canvas
@@ -45,7 +47,7 @@ import { AppSettingsStore } from '../../settings/data-access/app-settings-store'
 
       <!-- Top floating control bar -->
       <div
-        class="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-wrap items-center justify-between gap-2 px-3 pt-[calc(0.75rem+env(safe-area-inset-top))]"
+        class="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-wrap items-center justify-between gap-2 pt-[calc(0.75rem+var(--irb-safe-top))] pr-[calc(0.75rem+var(--irb-safe-right))] pl-[calc(0.75rem+var(--irb-safe-left))]"
       >
         <div class="pointer-events-auto flex items-center gap-2">
           <button
@@ -78,7 +80,7 @@ import { AppSettingsStore } from '../../settings/data-access/app-settings-store'
               [class.bg-slate-400]="link.mode() === 'offline'"
             ></span>
             <span>{{ linkLabel() }}</span>
-            <span class="hidden text-irb-muted sm:inline">· {{ session.activeRobot()?.name ?? 'No robot' }}</span>
+            <span class="hidden text-irb-muted @2xl:inline">· {{ session.activeRobot()?.name ?? 'No robot' }}</span>
           </button>
         </div>
 
@@ -166,7 +168,7 @@ import { AppSettingsStore } from '../../settings/data-access/app-settings-store'
 
       <!-- Dual single-axis joysticks in ergonomic thumb zones -->
       <div
-        class="pointer-events-none fixed inset-x-0 bottom-0 z-10 px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:px-10 md:px-14"
+        class="pointer-events-none fixed inset-x-0 bottom-0 z-10 pr-[calc(1.5rem+var(--irb-safe-right))] pb-[calc(1.5rem+var(--irb-safe-bottom))] pl-[calc(1.5rem+var(--irb-safe-left))]"
       >
         <div class="pointer-events-auto mx-auto w-full max-w-5xl">
           <irb-dual-joystick [size]="joystickSize()" (vectorChange)="onStickChange($event)" (emergencyStop)="stop()" />
@@ -182,12 +184,14 @@ export class RemotePage implements OnInit, OnDestroy {
   private readonly router = inject(Router);
   private readonly wakeLock = inject(WakeLockService);
   private readonly mapsStore = inject(MapsStore);
+  private readonly stage = inject(LandscapeStage);
   protected readonly settings = inject(AppSettingsStore);
   protected readonly session = inject(ActiveRobotSession);
   protected readonly link = inject(RobotLink);
 
   protected readonly switcherOpen = signal(false);
-  protected readonly joystickSize = signal(this.computeJoystickSize());
+  private readonly viewport = signal(this.readViewport());
+  protected readonly joystickSize = computed(() => this.computeJoystickSize());
   protected readonly speedMmPerSec = signal(0);
   protected readonly speedPercent = signal(0);
   protected readonly driveTrail = signal<GeoPoint[]>([]);
@@ -274,7 +278,7 @@ export class RemotePage implements OnInit, OnDestroy {
   }
 
   protected onResize(): void {
-    this.joystickSize.set(this.computeJoystickSize());
+    this.viewport.set(this.readViewport());
   }
 
   protected onVisibilityChange(): void {
@@ -344,9 +348,12 @@ export class RemotePage implements OnInit, OnDestroy {
   }
 
   private computeJoystickSize(): number {
-    if (typeof window === 'undefined') {
-      return 176;
-    }
-    return window.innerWidth < 460 ? 152 : window.innerHeight < 520 ? 164 : 188;
+    const { width, height } = this.viewport();
+    const [pageWidth, pageHeight] = this.stage.rotated() ? [height, width] : [width, height];
+    return pageWidth < 460 ? 152 : pageHeight < 520 ? 164 : 188;
+  }
+
+  private readViewport(): { width: number; height: number } {
+    return { width: window.innerWidth, height: window.innerHeight };
   }
 }

@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { LandscapeStage } from '../device/landscape-stage';
 import { ActiveRobotSession } from '../robot-link/active-robot-session';
 import { RobotLink } from '../robot-link/robot-link';
 import { RobotsStore } from '../../features/robots/data-access/robots-store';
@@ -20,12 +21,13 @@ import { RobotsStore } from '../../features/robots/data-access/robots-store';
         <button
           type="button"
           aria-label="Close device switcher"
-          class="absolute inset-0 cursor-pointer border-0 bg-slate-950/45 backdrop-blur-xs"
+          class="absolute inset-0 cursor-pointer border-0 bg-slate-950/45"
+          [class.backdrop-blur-xs]="!stage.rotated()"
           (click)="closed.emit()"
         ></button>
 
         <div
-          class="relative z-10 flex max-h-[82dvh] flex-col gap-4 rounded-t-[28px] bg-irb-bg px-4 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl"
+          class="relative z-10 flex max-h-[82%] flex-col gap-4 rounded-t-[28px] bg-irb-bg px-4 pt-4 pb-[calc(1.25rem+var(--irb-safe-bottom))] shadow-2xl"
         >
           <div class="flex items-center justify-between">
             <button
@@ -129,6 +131,8 @@ export class RobotSwitcherSheet {
   readonly open = input<boolean>(false);
   readonly closed = output<void>();
 
+  // Chrome blurs only part of a turned page, so the backdrop is just dimmed there.
+  protected readonly stage = inject(LandscapeStage);
   protected readonly robotsStore = inject(RobotsStore);
   protected readonly session = inject(ActiveRobotSession);
   protected readonly link = inject(RobotLink);

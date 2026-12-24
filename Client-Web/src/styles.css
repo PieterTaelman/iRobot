@@ -36,6 +36,11 @@
   --irb-hover: #edf0f5;
   --irb-topbar-height: 60px;
   --irb-tabbar-height: 68px;
+  --irb-stage-height: 100dvh;
+  --irb-safe-top: env(safe-area-inset-top);
+  --irb-safe-right: env(safe-area-inset-right);
+  --irb-safe-bottom: env(safe-area-inset-bottom);
+  --irb-safe-left: env(safe-area-inset-left);
   color-scheme: light;
 }
 
@@ -112,6 +117,25 @@ body {
 }
 
 @layer components {
+  /*
+   * Landscape page on an upright phone, turned a quarter clockwise (see landscape-stage.ts).
+   * The transform also makes every position: fixed child follow this box instead of the screen.
+   */
+  .irb-landscape-stage {
+    --irb-stage-height: 100dvw;
+    --irb-safe-top: env(safe-area-inset-right);
+    --irb-safe-right: env(safe-area-inset-bottom);
+    --irb-safe-bottom: env(safe-area-inset-left);
+    --irb-safe-left: env(safe-area-inset-top);
+    position: fixed;
+    top: 0;
+    left: 100dvw;
+    width: 100dvh;
+    height: 100dvw;
+    transform: rotate(90deg);
+    transform-origin: top left;
+  }
+
   .irb-grid-bg {
     background-color: var(--irb-bg);
     background-image:
