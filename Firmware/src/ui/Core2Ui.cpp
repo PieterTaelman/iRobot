@@ -203,12 +203,11 @@ void Core2Ui::drawButtons() {
         const uint32_t color = ready ? kWhite : kDisabledText;
         const auto colorOf = [&](Button b) { return !ready ? kPanel : pressed == b ? kPressed : kBlue; };
         drawButton(kKeyButton, touchui::kBeep, "Beep", nullptr, colorOf(Button::Beep), color);
-        drawButton(kKeyButton + 3, touchui::kDrive, "Drive", "1 m", colorOf(Button::Drive), color);
-        drawButton(kKeyButton + 6, touchui::kReset, "Reset", "robot", colorOf(Button::Reset), color);
-        drawButton(kKeyButton + 9, touchui::kWifi, "Wi-Fi", "setup", pressed == Button::Wifi ? kPressed : kBlue, kWhite);
-    } else if (page == Page::ConfirmDrive || page == Page::ConfirmReset || page == Page::ConfirmWifi) {
+        drawButton(kKeyButton + 3, touchui::kReset, "Reset", "robot", colorOf(Button::Reset), color);
+        drawButton(kKeyButton + 6, touchui::kWifi, "Wi-Fi", "setup", pressed == Button::Wifi ? kPressed : kBlue, kWhite);
+    } else if (page == Page::ConfirmReset || page == Page::ConfirmWifi) {
         drawButton(kKeyButton, touchui::kCancel, "Cancel", nullptr, pressed == Button::Cancel ? kPressed : kPanel, kWhite);
-        const char* label = page == Page::ConfirmDrive ? "Drive" : page == Page::ConfirmReset ? "Reset" : "Restart";
+        const char* label = page == Page::ConfirmReset ? "Reset" : "Restart";
         drawButton(kKeyButton + 3, touchui::kConfirm, label, nullptr, pressed == Button::Confirm ? kPressed : kBlue,
                    kWhite);
     }
@@ -239,10 +238,7 @@ void Core2Ui::drawFrame(const UiSnapshot& snap) {
     } else {
         const char* title = "Restart the robot?";
         const char* detail = "The connection drops for a moment.";
-        if (page == Page::ConfirmDrive) {
-            title = "Drive 1 metre forward?";
-            detail = "Clear the floor first.";
-        } else if (page == Page::ConfirmWifi) {
+        if (page == Page::ConfirmWifi) {
             title = snap.wifiSetup ? "Leave Wi-Fi setup?" : "Open Wi-Fi setup?";
             detail = snap.wifiSetup ? "Restarts and tries the saved Wi-Fi." : "Restarts. Saved settings are kept.";
         }
