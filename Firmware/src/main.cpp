@@ -45,7 +45,7 @@
 
 namespace {
 
-constexpr const char* kFirmwareVersion = "0.10.0";
+constexpr const char* kFirmwareVersion = "0.10.1";
 constexpr uint32_t kStreamWatchdogMs = 3000;
 constexpr uint32_t kSensorTimeoutMs = 300;
 constexpr uint32_t kManualDeadmanMs = 300;
@@ -700,6 +700,7 @@ void networkTask(void*) {
 
 void setup() {
     Serial.begin(115200);
+    irb::TagScanner::releaseUnusedMemory();
     g_ui.begin();
     g_store.begin();
     g_store.loadConfig(g_cfg);

@@ -66,6 +66,9 @@ brand apart.
 Bluetooth shares the radio with Wi-Fi. It is off until **Start**, it pauses while the robot moves or works and during an
 update, and it is not available during Wi-Fi setup. Check the heap line on **Details** while it runs.
 
+It starts only with at least 50 KB of free internal memory. Otherwise the tab shows **Bluetooth not started** with the
+reason and the free memory below it.
+
 No signal must never count as "outside": an empty battery looks the same.
 
 ## Update over Wi-Fi

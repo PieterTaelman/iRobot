@@ -13,6 +13,8 @@ namespace irb {
 /// Bluetooth starts at the first start(), because it takes memory that the robot does not need otherwise.
 class TagScanner {
 public:
+    /// Call once at the start. Gives memory to the rest of the firmware that only the older kind of Bluetooth needs.
+    static void releaseUnusedMemory();
     /// Starts a new measurement with empty numbers. On failure view().problem tells why.
     void start();
     void stop() { wanted_ = false; }
@@ -38,6 +40,7 @@ private:
     std::atomic<bool> clear_{false};
     std::atomic<tag::Place> place_{tag::Place::None};
     std::atomic<const char*> problem_{nullptr};
+    char memoryText_[48] = "";  // written and shown by the control loop only
     bool started_ = false;
 
     // Only used by the task.
