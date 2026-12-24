@@ -31,6 +31,7 @@
 #include "Recorder.h"
 #include "Sensors.h"
 #include "SleepKeeper.h"
+#include "StopSequence.h"
 #include "TouchScreen.h"
 #include "link/Max3421Link.h"
 #include "net/DirectServer.h"
@@ -42,7 +43,7 @@
 
 namespace {
 
-constexpr const char* kFirmwareVersion = "0.8.0";
+constexpr const char* kFirmwareVersion = "0.8.1";
 constexpr uint32_t kStreamWatchdogMs = 3000;
 constexpr uint32_t kSensorTimeoutMs = 300;
 constexpr uint32_t kManualDeadmanMs = 300;
@@ -50,15 +51,11 @@ constexpr uint32_t kTelemetryIntervalMs = 100;  // 10 Hz
 constexpr uint32_t kTrialWifiMs = 30000;    // a new version must stay on the Wi-Fi this long
 constexpr uint32_t kTrialLimitMs = 180000;  // or the previous version comes back
 
-constexpr uint32_t kDriveTestTimeoutMs = 10000;
-constexpr int kDriveTestSpeedMmPerSec = 150;
-constexpr double kDriveTestTargetMm = 1000.0;
-
 // OI song opcodes used for the beep test.
 constexpr uint8_t kOiSongDefine = 140;
 constexpr uint8_t kOiSongPlay = 141;
 
-enum class ControlMode : uint8_t { Idle, Manual, Mapping, Mission, DriveTest };
+enum class ControlMode : uint8_t { Idle, Manual, Mapping, Mission };
 
 irb::Max3421Link g_link;
 irb::Core2Ui g_ui;
@@ -100,8 +97,7 @@ float g_fps = 0.0f;
 
 ControlMode g_mode = ControlMode::Idle;
 EStopLatch g_estop;
-uint32_t g_driveTestStartMs = 0;
-double g_driveTestStartMm = 0.0;
+StopSequence g_stop;
 WheelSpeeds g_manualReq{};
 WheelSpeeds g_lastSentWheels{};
 uint32_t g_lastManualCmdMs = 0;
@@ -130,7 +126,8 @@ void enqueueInbound(const std::string& json) {
     char* copy = strdup(json.c_str());
     if (!copy) return;
     RawMsg msg{copy};
-    if (xQueueSend(g_inboundQueue, &msg, 0) != pdTRUE) {
+    // Wait when the queue is full: a stop must never be thrown away behind a row of drive commands.
+    if (xQueueSend(g_inboundQueue, &msg, pdMS_TO_TICKS(200)) != pdTRUE) {
         free(copy);
     }
 }
@@ -140,7 +137,10 @@ void setStatus(const std::string& msg) {
     Serial.printf("[app] %s\r\n", msg.c_str());
 }
 
+// One stop message and back to Passive, for a robot that already stands still or gets another command right after.
+// To stop a robot that may be driving, use stopRobot.
 void sendStopPassive(const std::string& reason) {
+    g_stop.cancel();
     g_mode = ControlMode::Idle;
     g_manualReq = {};
     g_lastSentWheels = {};
@@ -158,9 +158,58 @@ void sendWheelsSafe(const WheelSpeeds& w, bool cleaningMotors) {
     if (!g_link.isCdcMounted()) return;
     uint8_t cmd[5];
     driveDirectBytes(w, cmd);
-    g_link.write(cmd, sizeof(cmd));
+    const bool ok = g_link.write(cmd, sizeof(cmd));
     g_link.write({OI::Motors, static_cast<uint8_t>(cleaningMotors ? 0x07 : 0x00)});
-    g_lastSentWheels = w;
+    // A stop that did not go out must not count as sent: then the deadman check would not try again.
+    if (ok || w.left != 0 || w.right != 0) g_lastSentWheels = w;
+}
+
+bool sensorsFresh(uint32_t now) { return g_haveSensors && now - g_lastFrameMs <= kSensorTimeoutMs; }
+
+// Repeats the stop until the wheels stand still. See StopSequence for why one message is not enough.
+void stepStop() {
+    const uint32_t now = millis();
+    // Someone can start the robot with its own buttons while the emergency stop is active.
+    if (g_estop.engaged() && !g_stop.active() && sensorsFresh(now) && g_motion.stillMs(now) < 200) g_stop.begin(now);
+
+    StopSequence::Input in;
+    in.connected = g_link.isCdcMounted();
+    in.freshSensors = sensorsFresh(now);
+    in.stillMs = g_motion.stillMs(now);
+    switch (g_stop.update(now, in)) {
+        case StopSequence::Step::Send: {
+            // Safe mode is not allowed on the dock. There the robot already stands still.
+            const bool docked = in.freshSensors && g_sensors.chargingSources != 0 &&
+                                in.stillMs >= StopSequence::kStillMs;
+            uint8_t wheels[5];
+            driveDirectBytes({}, wheels);
+            bool ok = docked || g_link.write({OI::Safe});
+            ok = g_link.write(wheels, sizeof(wheels)) && ok;
+            ok = g_link.write({OI::Motors, 0}) && ok;
+            g_stop.sent(ok);
+            break;
+        }
+        case StopSequence::Step::Finish:
+            g_link.write({OI::Start});
+            Serial.println("[stop] robot stands still");
+            break;
+        case StopSequence::Step::Warn:
+            setStatus("Still moving! Lift it or press CLEAN");
+            enqueueOutbound(proto::encodeEvent("error", "The robot does not react to the stop"));
+            g_ui.beepError();
+            break;
+        case StopSequence::Step::None: break;
+    }
+}
+
+void stopRobot(const std::string& reason) {
+    g_mode = ControlMode::Idle;
+    g_manualReq = {};
+    g_lastSentWheels = {};
+    g_recorder.setErasing(false);  // erasing drives backwards
+    setStatus(reason);
+    g_stop.begin(millis());
+    stepStop();
 }
 
 void startSensorStream() {
@@ -201,7 +250,7 @@ void onSensorFrame(const uint8_t* payload, size_t len) {
 
 // The screen shows the full-screen stop page while this is true.
 bool robotMoving(uint32_t now) {
-    if (g_mode == ControlMode::Mission || g_mode == ControlMode::DriveTest || g_recorder.erasing() ||
+    if (g_mode == ControlMode::Mission || g_recorder.erasing() ||
         g_lastSentWheels.left != 0 || g_lastSentWheels.right != 0) {
         g_motion.markMoving(now);
     }
@@ -210,7 +259,6 @@ bool robotMoving(uint32_t now) {
 
 const char* activityName() {
     if (g_mode == ControlMode::Mission) return "Cleaning run";
-    if (g_mode == ControlMode::DriveTest) return "Drive test 1 m";
     if (g_recorder.active()) return "Recording the map";
     if (g_mode == ControlMode::Manual) return "Remote control";
     return "Robot is moving";
@@ -222,7 +270,7 @@ bool updating() { return g_update.state() == irb::UpdateLock::State::Locked; }
 void handleUpdateRequest(bool moving) {
     using State = irb::UpdateLock::State;
     if (g_update.state() == State::Requested) {
-        if (moving || g_mode != ControlMode::Idle || g_recorder.active()) {
+        if (moving || g_mode != ControlMode::Idle || g_recorder.active() || g_stop.active()) {
             g_update.change(State::Requested, State::Denied);
         } else if (g_update.change(State::Requested, State::Locked)) {
             sendStopPassive("Updating over Wi-Fi, keep the power on");
@@ -257,7 +305,7 @@ void keepAwakeOrWake(uint32_t now, bool moving) {
     SleepKeeper::Input in;
     in.connected = g_link.isCdcMounted();
     in.silent = g_robotSilent;
-    in.busy = g_mode != ControlMode::Idle || g_recorder.active() || g_estop.engaged() || updating();
+    in.busy = g_mode != ControlMode::Idle || g_recorder.active() || g_estop.engaged() || g_stop.active() || updating();
     in.moving = moving;
     in.charging = g_sensors.chargingSources != 0;
     in.batteryPercent = batteryPercent();
@@ -278,8 +326,8 @@ void keepAwakeOrWake(uint32_t now, bool moving) {
 
 // The tests only start from standstill, so they never interrupt a run, a recording or manual driving.
 bool testsReady() {
-    return !updating() && !g_estop.engaged() && g_mode == ControlMode::Idle && !g_recorder.active() &&
-           g_link.isCdcMounted();
+    return !updating() && !g_estop.engaged() && !g_stop.active() && g_mode == ControlMode::Idle &&
+           !g_recorder.active() && g_link.isCdcMounted();
 }
 
 bool canStartTest() {
@@ -287,7 +335,7 @@ bool canStartTest() {
         setStatus("Test refused: release the stop first");
     } else if (updating()) {
         setStatus("Test refused: update is running");
-    } else if (g_mode != ControlMode::Idle || g_recorder.active()) {
+    } else if (g_mode != ControlMode::Idle || g_recorder.active() || g_stop.active()) {
         setStatus("Test refused: robot is busy");
     } else if (!g_link.isCdcMounted()) {
         setStatus("Test refused: no USB");
@@ -309,57 +357,6 @@ void runBeepTest() {
     g_link.write({OI::Start});  // Back to Passive.
     g_ui.beepOk();
     setStatus("Beep test sent (Safe->Passive)");
-}
-
-void startDriveTest() {
-    const uint32_t now = millis();
-    if (!g_haveSensors || now - g_lastFrameMs > kSensorTimeoutMs) {
-        setStatus("Test refused: no sensor data");
-        g_ui.beepError();
-        return;
-    }
-    if (!g_link.write({OI::Safe})) {
-        setStatus("Test refused: USB write failed");
-        g_ui.beepError();
-        return;
-    }
-    g_mode = ControlMode::DriveTest;
-    g_driveTestStartMs = now;
-    g_driveTestStartMm = g_odo.travelled();
-    setStatus("Driving 1.0 m (Safe)...");
-    g_ui.beepOk();
-}
-
-void stepDriveTest(uint32_t now) {
-    std::string stop;
-    if (now - g_lastFrameMs > kSensorTimeoutMs) {
-        stop = "Drive test stopped: sensor timeout";
-    } else if (now - g_driveTestStartMs > 250 && g_sensors.oiMode != 2) {
-        // The robot gets 250 ms to report Safe mode.
-        stop = "Drive test stopped: left Safe mode";
-    } else if (now - g_driveTestStartMs >= kDriveTestTimeoutMs) {
-        stop = "Drive test stopped: 10 s timeout";
-    }
-    if (stop.empty() && g_odo.travelled() - g_driveTestStartMm >= kDriveTestTargetMm) {
-        sendStopPassive("Drive test 1.0 m complete");
-        g_ui.beepOk();
-        return;
-    }
-    if (stop.empty() && now - g_lastDriveSendMs >= 50) {
-        std::string block;
-        const WheelSpeeds safe =
-            limitDrive({kDriveTestSpeedMmPerSec, kDriveTestSpeedMmPerSec}, g_sensors, DriveLimits{200}, block);
-        if (block.empty()) {
-            sendWheelsSafe(safe, false);
-            g_lastDriveSendMs = now;
-        } else {
-            stop = "Drive test stopped: " + block;
-        }
-    }
-    if (!stop.empty()) {
-        sendStopPassive(stop);
-        g_ui.beepError();
-    }
 }
 
 void handleUiAction(touchui::Action action) {
@@ -397,9 +394,6 @@ void handleUiAction(touchui::Action action) {
         case touchui::Action::BeepTest:
             runBeepTest();
             break;
-        case touchui::Action::DriveOneMeter:
-            startDriveTest();
-            break;
         case touchui::Action::SendReset:
             sendStopPassive("Sending OI Reset (7)...");
             g_link.write({OI::PauseStream, 0});
@@ -435,6 +429,9 @@ void handleInboundMessage(const std::string& json) {
     switch (msg.type) {
         case proto::InboundType::Drive:
             if (!g_estop.allowDrive({msg.left, msg.right}, millis()) || updating()) break;
+            // The app also sends "stand still" when a stick is let go. Only a real move ends a stop.
+            if (g_stop.active() && msg.left == 0 && msg.right == 0) break;
+            g_stop.cancel();
             if (g_mode == ControlMode::Mission) {
                 g_mission.abort("Manual override");
             }
@@ -453,7 +450,8 @@ void handleInboundMessage(const std::string& json) {
                                                          g_mission.bumps(), 0.0, g_runTrail));
                 g_activeRunId.clear();
             }
-            sendStopPassive("Stopped by command");
+            g_estop.ignoreHeldDrive();
+            stopRobot("Stopped by command");
             break;
 
         case proto::InboundType::Dock:
@@ -544,6 +542,7 @@ void handleInboundMessage(const std::string& json) {
             g_lastTrailPt = g_odo.pose().x != 0 ? Point{g_odo.pose().x, g_odo.pose().y} : Point{0, 0};
             g_mission.start(plan.path, g_odo.pose(), true, msg.cleaningMotors,
                             [](Point p) { return touchesNoGo(g_map, p, g_planParams); });
+            g_stop.cancel();
             g_mode = ControlMode::Mission;
             if (g_link.isCdcMounted()) {
                 g_link.write({OI::Safe});
@@ -559,7 +558,7 @@ void handleInboundMessage(const std::string& json) {
                 enqueueOutbound(proto::encodeRunFinished(g_activeRunId, true, "Stopped by server", g_runDistanceMm,
                                                          g_mission.bumps(), 0.0, g_runTrail));
                 g_activeRunId.clear();
-                sendStopPassive("Run stopped");
+                stopRobot("Run stopped");
             }
             break;
 
@@ -688,15 +687,12 @@ void loop() {
     const touchui::Action action = g_ui.poll(touchStatus);
     if (action == touchui::Action::Stop) {
         g_estop.engage();
-        g_recorder.setErasing(false);
         if (g_mode == ControlMode::Mission && !g_activeRunId.empty()) {
             enqueueOutbound(proto::encodeRunFinished(g_activeRunId, true, "E-STOP (on device)", g_runDistanceMm,
                                                      g_mission.bumps(), 0.0, g_runTrail));
             g_activeRunId.clear();
         }
-        // Seek Dock runs in Passive mode, where the robot ignores wheel commands. Safe mode ends it first.
-        if (g_link.isCdcMounted()) g_link.write({OI::Safe});
-        sendStopPassive("E-STOP (on device)");
+        stopRobot("E-STOP (on device)");
         enqueueOutbound(proto::encodeEvent("error", "Emergency stop on the robot"));
         g_ui.beepError();
     } else {
@@ -727,7 +723,12 @@ void loop() {
         delay(200);
         startSensorStream();
     } else if (!cdcNow && g_wasCdcMounted) {
-        sendStopPassive("USB disconnected");
+        // A robot that was driving may still drive: the stop goes out as soon as it is connected again.
+        if (g_mode != ControlMode::Idle || g_stop.active() || touchStatus.moving) {
+            stopRobot("USB disconnected");
+        } else {
+            sendStopPassive("USB disconnected");
+        }
         g_haveSensors = false;
     }
     g_wasCdcMounted = cdcNow;
@@ -748,6 +749,8 @@ void loop() {
     }
 
     now = millis();  // Commands handled above are newer than the first reading (see step 3).
+
+    stepStop();
 
     // 4. Control step (~20 Hz command send, 300 ms deadman & sensor guard).
     if (g_mode == ControlMode::Manual || g_mode == ControlMode::Mapping) {
@@ -778,8 +781,6 @@ void loop() {
                 g_lastRecSentCount = g_recorder.count();
             }
         }
-    } else if (g_mode == ControlMode::DriveTest) {
-        stepDriveTest(now);
     } else if (g_mode == ControlMode::Mission && g_haveSensors && now - g_lastDriveSendMs >= 15) {
         const MissionOutput out = g_mission.step(g_odo.pose(), g_sensors);
         sendWheelsSafe(out.wheels, out.cleaningMotors);
@@ -797,9 +798,11 @@ void loop() {
             enqueueOutbound(proto::encodeRunFinished(g_activeRunId, aborted, g_mission.status(), g_runDistanceMm,
                                                      g_mission.bumps(), cov, g_runTrail));
             g_activeRunId.clear();
-            sendStopPassive(aborted ? "Run aborted" : "Run finished");
-            if (out.seekDock && g_link.isCdcMounted()) {
+            if (out.seekDock) {
+                sendStopPassive("Run finished");
                 g_link.write({OI::SeekDock});
+            } else {
+                stopRobot(aborted ? "Run aborted" : "Run finished");
             }
         }
     }
