@@ -1,0 +1,95 @@
+#pragma once
+// Recognises the dog's Bluetooth tag and measures its signal. Pure logic, no radio, so it is tested natively.
+//
+// A Find My tag changes its Bluetooth address all the time, so the address alone does not tell whose tag it is.
+// The brand can be read over a short connection. So every new address is asked for its brand once, and after that
+// the tag is followed by its address, without connecting again.
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace tag {
+
+/// Services and characteristic seen on the real tag with nRF Connect (2026-12-24).
+constexpr const char* kInfoService = "87290102-3C51-43B1-A1A9-11B9DC38478B";
+constexpr const char* kBrandCharacteristic = "6AA50002-6352-4D57-A7B4-003A416FBB0B";
+
+/// Kind of Find My message. A tag that is away from its owner's phone sends a longer one.
+enum class Frame : uint8_t { None, Short, Long };
+
+/// `data` is the manufacturer data of an advertisement, starting with the company number.
+Frame findMyFrame(const uint8_t* data, size_t len);
+
+/// True for the brand text of the tag, "Fresh 'n Rebel B.V." with zero bytes behind it.
+bool isRebelBrand(const std::string& brand);
+
+enum class Verdict : uint8_t { Unknown, Ours, Other };
+
+/// How reading the brand of one address ended.
+enum class CheckResult : uint8_t { Ours, Other, Failed };
+
+class Tracker {
+public:
+    static constexpr size_t kMaxKnown = 48;
+    /// Weak signals are not asked: connecting would fail often, and they are more likely a tag of the neighbours.
+    static constexpr int kMinCheckRssi = -85;
+    /// After a failed attempt the wait doubles each time, up to 32 times this. It never stops trying, because away from
+    /// its owner's phone a tag can keep the same address for a whole day.
+    static constexpr uint32_t kRetryMs = 30000;
+    static constexpr uint8_t kMaxDoublings = 5;
+    static constexpr uint32_t kForgetMs = 30UL * 60UL * 1000UL;
+
+    /// Call for every Find My advertisement. Returns the verdict on this address so far.
+    Verdict seen(uint64_t address, int rssi, uint32_t nowMs);
+
+    /// Gives the strongest address that must be asked for its brand now, or false when there is none.
+    bool nextToCheck(uint32_t nowMs, uint64_t& address) const;
+
+    /// Call after every attempt to read a brand.
+    void checked(uint64_t address, CheckResult result, uint32_t nowMs);
+
+    /// How many different addresses turned out to be our tag. More than one means it was found again after a change.
+    uint32_t recognised() const { return recognised_; }
+
+    size_t known() const { return known_.size(); }
+
+private:
+    struct Known {
+        uint64_t address;
+        Verdict verdict;
+        int rssi;
+        uint8_t attempts;
+        uint32_t lastSeenMs;
+        uint32_t lastAttemptMs;
+    };
+
+    Known* find(uint64_t address);
+    static uint32_t retryWaitMs(uint8_t attempts);
+    void makeRoom(uint32_t nowMs);
+
+    std::vector<Known> known_;
+    uint32_t recognised_ = 0;
+};
+
+/// Counts how often each signal strength was measured in one place.
+class SignalStats {
+public:
+    static constexpr int kWeakest = -110;
+    static constexpr int kStrongest = -20;
+
+    void add(int rssi);
+    void clear();
+    uint32_t count() const { return count_; }
+
+    /// The strength that `percent` of the measurements stay at or below. 0 without measurements.
+    int percentile(int percent) const;
+
+private:
+    std::array<uint32_t, kStrongest - kWeakest + 1> bins_{};
+    uint32_t count_ = 0;
+};
+
+}  // namespace tag
