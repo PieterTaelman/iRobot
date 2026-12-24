@@ -102,6 +102,11 @@ The app refuses a file that was built with another password: after such an updat
 `screen` message: at most twice per second after a change, and every 5 seconds for new viewers. The robot page in the web
 app draws it. It is view only.
 
+## After remote control
+
+Ten seconds after the last drive command the Core2 ends remote control by itself: the robot goes back to Passive mode, and
+updates and tests are possible again.
+
 ## Keeping the robot awake
 
 In Passive mode the robot falls asleep after about 5 minutes. The Core2 decides when that may happen

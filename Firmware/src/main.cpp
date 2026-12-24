@@ -44,10 +44,11 @@
 
 namespace {
 
-constexpr const char* kFirmwareVersion = "0.9.0";
+constexpr const char* kFirmwareVersion = "0.9.1";
 constexpr uint32_t kStreamWatchdogMs = 3000;
 constexpr uint32_t kSensorTimeoutMs = 300;
 constexpr uint32_t kManualDeadmanMs = 300;
+constexpr uint32_t kManualEndMs = 10000;  // without drive commands, remote control is over
 constexpr uint32_t kTelemetryIntervalMs = 100;  // 10 Hz
 constexpr uint32_t kTrialWifiMs = 30000;    // a new version must stay on the Wi-Fi this long
 constexpr uint32_t kTrialLimitMs = 180000;  // or the previous version comes back
@@ -326,6 +327,14 @@ void keepAwakeOrWake(uint32_t now, bool moving) {
     }
 }
 
+// After driving, go back to Idle and Passive mode. Otherwise the robot counts as busy until someone presses STOP: updates
+// and tests are refused, and it stays in Safe mode.
+void endManualDriving(uint32_t now, bool moving) {
+    if (g_mode != ControlMode::Manual && g_mode != ControlMode::Mapping) return;
+    if (moving || g_recorder.active() || now - g_lastManualCmdMs < kManualEndMs) return;
+    sendStopPassive("Ready");
+}
+
 // The tests only start from standstill, so they never interrupt a run, a recording or manual driving.
 bool testsReady() {
     return !updating() && !g_estop.engaged() && !g_stop.active() && g_mode == ControlMode::Idle &&
@@ -452,6 +461,8 @@ void handleInboundMessage(const std::string& json) {
             if (!g_estop.allowDrive({msg.left, msg.right}, millis()) || updating()) break;
             // The app also sends "stand still" when a stick is let go. Only a real move ends a stop.
             if (g_stop.active() && msg.left == 0 && msg.right == 0) break;
+            // Closing the remote page sends it as well. That must not take over a robot on its way to the dock.
+            if (g_mode == ControlMode::Idle && msg.left == 0 && msg.right == 0) break;
             g_stop.cancel();
             if (g_mode == ControlMode::Mission) {
                 g_mission.abort("Manual override");
@@ -721,6 +732,7 @@ void loop() {
     }
     handleUpdateRequest(touchStatus.moving);
     checkTrial(now, touchStatus.moving);
+    endManualDriving(now, touchStatus.moving);
     if (action != touchui::Action::None) g_sleep.used(now);
     keepAwakeOrWake(now, touchStatus.moving);
 
