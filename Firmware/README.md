@@ -64,7 +64,8 @@ How it works: the tag changes its Bluetooth address regularly, so the program co
 with a signal of at least -85 dBm and reads the brand. After that it only listens. It cannot tell two tags of the same
 brand apart.
 
-1. Put the Core2 on a USB charger where a fixed receiver could hang, and wait for a value in dBm.
+1. Put the Core2 on a USB charger at the robot's dock and wait for a value in dBm. When the two ranges overlap there,
+   repeat the test near the garden door, where an extra receiver could hang.
 2. Tap **Inside** and carry the tag through the house for a few minutes. Include the farthest room.
 3. Tap **Outside** and do the same in the garden. Include the spot right behind the door.
 4. Compare the two ranges on the screen. They leave out the weakest and strongest 10 percent. Tap the lit button to
