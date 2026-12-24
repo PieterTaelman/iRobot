@@ -25,28 +25,21 @@ struct TouchPoint {
     bool justPressed = false;
 };
 
-enum class Page : uint8_t {
-    Home,
-    Details,
-    Tests,
-    ConfirmDrive,
-    ConfirmReset,
-    ConfirmWifi,
-    ConfirmHome,
-    Moving,
-    Stopped,
-};
+enum class Page : uint8_t { Home, Details, Tag, Tests, ConfirmReset, ConfirmWifi, ConfirmHome, Moving, Stopped };
 
 enum class Button : uint8_t {
     None,
     TabHome,
     TabDetails,
+    TabTag,
     TabTests,
     Beep,
-    Drive,
     Reset,
     Wifi,
     SetHome,
+    TagToggle,
+    TagInside,
+    TagOutside,
     Cancel,
     Confirm,
     Release,
@@ -57,22 +50,27 @@ enum class Action : uint8_t {
     Stop,
     ReleaseStop,
     BeepTest,
-    DriveOneMeter,
     SendReset,
     WifiSetup,
     SetHome,
+    TagToggle,
+    TagInside,
+    TagOutside,
     Click,
     Refused,
 };
 
-constexpr Rect kTabHome{0, 0, 106, 44};
-constexpr Rect kTabDetails{107, 0, 106, 44};
-constexpr Rect kTabTests{214, 0, 106, 44};
-constexpr Rect kBeep{4, 50, 72, 46};
-constexpr Rect kDrive{80, 50, 116, 46};
-constexpr Rect kSetHome{200, 50, 116, 46};
-constexpr Rect kReset{4, 100, 154, 46};
-constexpr Rect kWifi{162, 100, 154, 46};
+constexpr Rect kTabHome{0, 0, 84, 44};
+constexpr Rect kTabDetails{85, 0, 94, 44};
+constexpr Rect kTabTag{180, 0, 62, 44};
+constexpr Rect kTabTests{243, 0, 77, 44};
+constexpr Rect kBeep{8, 52, 70, 92};
+constexpr Rect kSetHome{86, 52, 70, 92};
+constexpr Rect kReset{164, 52, 70, 92};
+constexpr Rect kWifi{242, 52, 70, 92};
+constexpr Rect kTagToggle{8, 126, 92, 48};
+constexpr Rect kTagInside{108, 126, 98, 48};
+constexpr Rect kTagOutside{214, 126, 98, 48};
 constexpr Rect kCancel{8, 104, 148, 68};
 constexpr Rect kConfirm{164, 104, 148, 68};
 constexpr Rect kRelease{20, 116, 280, 96};
@@ -108,7 +106,8 @@ public:
         choosePage(status, nowMs);
 
         for (size_t i = 0; i < count; ++i) {
-            if (points[i].justPressed && isStopTouch(points[i])) {
+            // While the robot moves, a finger that was already on the screen counts too.
+            if ((points[i].justPressed || page_ == Page::Moving) && isStopTouch(points[i])) {
                 pressed_ = Button::None;
                 return Action::Stop;
             }
@@ -142,7 +141,7 @@ public:
 
 private:
     void choosePage(const Status& status, uint32_t nowMs) {
-        const bool confirmsTest = base_ == Page::ConfirmDrive || base_ == Page::ConfirmReset;
+        const bool confirmsTest = base_ == Page::ConfirmReset;
         const bool confirmsOther = base_ == Page::ConfirmWifi || base_ == Page::ConfirmHome;
         const bool interrupted = status.stopped || status.moving;
         if ((confirmsTest && (interrupted || !status.testsReady)) || (confirmsOther && interrupted)) {
@@ -166,17 +165,21 @@ private:
     Button hit(const TouchPoint& p) const {
         if (page_ == Page::Moving) return Button::None;
         if (page_ == Page::Stopped) return kRelease.contains(p.x, p.y) ? Button::Release : Button::None;
-        if (page_ == Page::ConfirmDrive || page_ == Page::ConfirmReset || page_ == Page::ConfirmWifi ||
-            page_ == Page::ConfirmHome) {
+        if (page_ == Page::ConfirmReset || page_ == Page::ConfirmWifi || page_ == Page::ConfirmHome) {
             if (kCancel.contains(p.x, p.y)) return Button::Cancel;
             return kConfirm.contains(p.x, p.y) ? Button::Confirm : Button::None;
         }
         if (kTabHome.contains(p.x, p.y)) return Button::TabHome;
         if (kTabDetails.contains(p.x, p.y)) return Button::TabDetails;
+        if (kTabTag.contains(p.x, p.y)) return Button::TabTag;
         if (kTabTests.contains(p.x, p.y)) return Button::TabTests;
+        if (page_ == Page::Tag) {
+            if (kTagToggle.contains(p.x, p.y)) return Button::TagToggle;
+            if (kTagInside.contains(p.x, p.y)) return Button::TagInside;
+            if (kTagOutside.contains(p.x, p.y)) return Button::TagOutside;
+        }
         if (page_ == Page::Tests) {
             if (kBeep.contains(p.x, p.y)) return Button::Beep;
-            if (kDrive.contains(p.x, p.y)) return Button::Drive;
             if (kReset.contains(p.x, p.y)) return Button::Reset;
             if (kWifi.contains(p.x, p.y)) return Button::Wifi;
             if (kSetHome.contains(p.x, p.y)) return Button::SetHome;
@@ -188,13 +191,13 @@ private:
         switch (button) {
             case Button::TabHome: base_ = Page::Home; return Action::Click;
             case Button::TabDetails: base_ = Page::Details; return Action::Click;
+            case Button::TabTag: base_ = Page::Tag; return Action::Click;
+            case Button::TagToggle: return Action::TagToggle;
+            case Button::TagInside: return Action::TagInside;
+            case Button::TagOutside: return Action::TagOutside;
             case Button::TabTests:
             case Button::Cancel: base_ = Page::Tests; return Action::Click;
             case Button::Beep: return testsReady_ ? Action::BeepTest : Action::Refused;
-            case Button::Drive:
-                if (!testsReady_) return Action::Refused;
-                base_ = Page::ConfirmDrive;
-                return Action::Click;
             case Button::Reset:
                 if (!testsReady_) return Action::Refused;
                 base_ = Page::ConfirmReset;
@@ -208,8 +211,7 @@ private:
                 base_ = Page::ConfirmHome;
                 return Action::Click;
             case Button::Confirm: {
-                const Action action = base_ == Page::ConfirmDrive  ? Action::DriveOneMeter
-                                      : base_ == Page::ConfirmWifi ? Action::WifiSetup
+                const Action action = base_ == Page::ConfirmWifi   ? Action::WifiSetup
                                       : base_ == Page::ConfirmHome ? Action::SetHome
                                                                    : Action::SendReset;
                 base_ = Page::Tests;
@@ -258,6 +260,9 @@ public:
     }
 
     bool moving(uint32_t nowMs) const { return seen_ && nowMs - lastMotionMs_ < kHoldMs; }
+
+    /// How long ago the last motion was.
+    uint32_t stillMs(uint32_t nowMs) const { return seen_ ? nowMs - lastMotionMs_ : UINT32_MAX; }
 
 private:
     void setReference(uint16_t left, uint16_t right, uint32_t nowMs) {

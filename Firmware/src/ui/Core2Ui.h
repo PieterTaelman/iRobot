@@ -8,6 +8,7 @@
 #include "Odometry.h"
 #include "ScreenMirror.h"
 #include "Sensors.h"
+#include "TagFinder.h"
 #include "TouchScreen.h"
 
 namespace irb {
@@ -33,11 +34,12 @@ struct UiSnapshot {
     std::string controlledBy;  // "Server", "App" or "-"
     std::string activity;      // what the robot does while it moves
     std::string lastStatus;
+    tag::View dogTag;
 };
 
 /// M5Stack Core2 320x240 touch display and speaker.
 ///
-/// Three tabs (Home, Details, Tools) with a red STOP bar below them. While the robot moves the whole screen is the
+/// Four tabs (Home, Details, Tag, Tools) with a red STOP bar below them. While the robot moves the whole screen is the
 /// stop target. The side power button also stops. touchui::TouchScreen holds the rules; this class reads the touch
 /// panel and draws.
 class Core2Ui {
@@ -63,7 +65,8 @@ private:
 
     void drawFrame(const UiSnapshot& snap);
     void drawTabs();
-    void drawButtons();
+    void drawButtons(const tag::View& tag);
+    void drawTag(const tag::View& tag);
     void drawHome(const UiSnapshot& snap);
     void drawDetails(const UiSnapshot& snap);
     void checkPower(uint32_t now);
@@ -88,6 +91,8 @@ private:
     touchui::Page drawnPage_ = touchui::Page::Home;
     touchui::Button drawnPressed_ = touchui::Button::None;
     bool drawnReady_ = false;
+    bool drawnTagRunning_ = false;
+    tag::Place drawnTagPlace_ = tag::Place::None;
     bool drawnOnce_ = false;
     int drawnReleaseWidth_ = 0;
     int drawnBattery_ = -1;

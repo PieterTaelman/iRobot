@@ -94,4 +94,8 @@ int SignalStats::percentile(int percent) const {
     return kStrongest;
 }
 
+PlaceView summarize(const SignalStats& stats) {
+    return {stats.count(), stats.percentile(50), stats.percentile(10), stats.percentile(90)};
+}
+
 }  // namespace tag

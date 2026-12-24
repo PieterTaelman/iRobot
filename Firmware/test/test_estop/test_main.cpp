@@ -47,6 +47,16 @@ void test_letting_go_does_not_release_the_stop() {
     TEST_ASSERT_TRUE(e.engaged());
 }
 
+void test_app_stop_ignores_a_held_joystick_without_latching() {
+    EStopLatch e;
+    TEST_ASSERT_TRUE(e.allowDrive({100, 100}, 1000));
+    e.ignoreHeldDrive();
+    TEST_ASSERT_FALSE(e.engaged());
+    TEST_ASSERT_FALSE(e.allowDrive({100, 100}, 1050));
+    TEST_ASSERT_TRUE(e.allowDrive({0, 0}, 1100));
+    TEST_ASSERT_TRUE(e.allowDrive({100, 100}, 1150));
+}
+
 void test_commands_that_start_motion() {
     using proto::InboundType;
     TEST_ASSERT_TRUE(EStopLatch::startsMotion(InboundType::Dock));
@@ -64,6 +74,7 @@ int main() {
     RUN_TEST(test_held_joystick_cannot_restart_the_robot);
     RUN_TEST(test_centered_joystick_counts_as_let_go);
     RUN_TEST(test_letting_go_does_not_release_the_stop);
+    RUN_TEST(test_app_stop_ignores_a_held_joystick_without_latching);
     RUN_TEST(test_commands_that_start_motion);
     return UNITY_END();
 }

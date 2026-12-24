@@ -152,13 +152,19 @@ export class RobotLink {
     }
   }
 
+  /** Uses both links: a direct link can still look open while the robot no longer hears it. */
   sendStop(): void {
-    if (this.mode() === 'direct' && this.directSocket?.readyState === WebSocket.OPEN) {
-      this.directSocket.send(JSON.stringify({ t: 'stop' }));
-      return;
+    const direct = this.directSocket?.readyState === WebSocket.OPEN;
+    if (direct) {
+      this.directSocket?.send(JSON.stringify({ t: 'stop' }));
     }
     if (this.activeRobotId) {
-      void this.hub.stopRobot(this.activeRobotId);
+      this.hub.stopRobot(this.activeRobotId).catch(() => {
+        // The robot may be reachable over the direct link only.
+        if (!direct) {
+          this.lastError.set('The stop did not reach the robot');
+        }
+      });
     }
   }
 

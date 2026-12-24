@@ -3,7 +3,7 @@
 // Pure logic, no I/O, so it is tested natively.
 
 struct HomeCheck {
-    bool busy = false;         // cleaning run, recording, drive test or firmware update
+    bool busy = false;         // cleaning run, recording, stop in progress or firmware update
     bool moving = false;
     bool freshSensors = false;
     bool charging = false;     // power from the dock

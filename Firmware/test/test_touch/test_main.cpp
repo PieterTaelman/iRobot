@@ -42,7 +42,7 @@ struct Finger {
 
 void test_stop_bar_works_on_every_page() {
     Finger f;
-    const Rect* tabs[] = {&kTabHome, &kTabDetails, &kTabTests};
+    const Rect* tabs[] = {&kTabHome, &kTabDetails, &kTabTag, &kTabTests};
     for (const Rect* tab : tabs) {
         f.tap(kReady, *tab);
         TEST_ASSERT_TRUE(f.step(kReady, 160, 210, true) == Action::Stop);
@@ -51,11 +51,26 @@ void test_stop_bar_works_on_every_page() {
         TEST_ASSERT_TRUE(f.step(kReady, 20, 270, true) == Action::Stop);
         f.none(kReady);
     }
-    f.tap(kReady, kDrive);
+    f.tap(kReady, kReset);
     f.none(kReady);
-    TEST_ASSERT_TRUE(f.ui.page() == Page::ConfirmDrive);
+    TEST_ASSERT_TRUE(f.ui.page() == Page::ConfirmReset);
     // Also right after a page change, when normal buttons are still ignored.
     TEST_ASSERT_TRUE(f.step(kReady, 300, 185, true) == Action::Stop);
+}
+
+void test_tag_buttons_only_work_on_the_tag_page() {
+    Finger f;
+    f.tap(kReady, kTabTag);
+    f.none(kReady);
+    TEST_ASSERT_TRUE(f.ui.page() == Page::Tag);
+    TEST_ASSERT_TRUE(f.tap(kReady, kTagToggle) == Action::TagToggle);
+    TEST_ASSERT_TRUE(f.tap(kReady, kTagInside) == Action::TagInside);
+    TEST_ASSERT_TRUE(f.tap(kReady, kTagOutside) == Action::TagOutside);
+    // Measuring needs no robot, but while the robot moves the same touch is a stop.
+    TEST_ASSERT_TRUE(f.tap({false, false, false}, kTagToggle) == Action::TagToggle);
+    TEST_ASSERT_TRUE(f.tap(kMoving, kTagToggle) == Action::Stop);
+    f.tap(kReady, kTabHome);
+    TEST_ASSERT_TRUE(f.tap(kReady, kTagToggle) == Action::None);
 }
 
 void test_whole_screen_stops_while_moving() {
@@ -65,6 +80,13 @@ void test_whole_screen_stops_while_moving() {
             TEST_ASSERT_TRUE(f.step(kMoving, x, y, true) == Action::Stop);
         }
     }
+}
+
+void test_finger_already_on_the_screen_stops_when_moving_starts() {
+    Finger f;
+    f.none(kReady, 500);
+    f.step(kReady, 160, 100, true);
+    TEST_ASSERT_TRUE(f.step(kMoving, 160, 100, false) == Action::Stop);
 }
 
 void test_second_finger_also_stops() {
@@ -113,14 +135,14 @@ void test_sliding_off_or_second_finger_cancels_release() {
     TEST_ASSERT_TRUE(f.step(kStopped, 160, 160, false, 2000) == Action::None);
 }
 
-void test_drive_needs_confirmation() {
+void test_reset_needs_confirmation() {
     Finger f;
     f.tap(kReady, kTabTests);
-    TEST_ASSERT_TRUE(f.tap(kReady, kDrive) == Action::Click);
+    TEST_ASSERT_TRUE(f.tap(kReady, kReset) == Action::Click);
     // A quick second tap lands on the new page and must not confirm.
     f.step(kReady, 200, 130, true);
     TEST_ASSERT_TRUE(f.none(kReady) == Action::None);
-    TEST_ASSERT_TRUE(f.tap(kReady, kConfirm) == Action::DriveOneMeter);
+    TEST_ASSERT_TRUE(f.tap(kReady, kConfirm) == Action::SendReset);
     f.none(kReady);
     TEST_ASSERT_TRUE(f.ui.page() == Page::Tests);
     f.tap(kReady, kReset);
@@ -134,12 +156,12 @@ void test_tests_refused_when_not_ready() {
     const Status notReady{};
     f.tap(notReady, kTabTests);
     TEST_ASSERT_TRUE(f.tap(notReady, kBeep) == Action::Refused);
-    TEST_ASSERT_TRUE(f.tap(notReady, kDrive) == Action::Refused);
+    TEST_ASSERT_TRUE(f.tap(notReady, kReset) == Action::Refused);
     TEST_ASSERT_TRUE(f.ui.page() == Page::Tests);
     // An open question closes when the robot is no longer ready.
-    f.tap(kReady, kDrive);
+    f.tap(kReady, kReset);
     f.none(kReady);
-    TEST_ASSERT_TRUE(f.ui.page() == Page::ConfirmDrive);
+    TEST_ASSERT_TRUE(f.ui.page() == Page::ConfirmReset);
     f.none(notReady);
     TEST_ASSERT_TRUE(f.ui.page() == Page::Tests);
 }
@@ -197,7 +219,8 @@ void test_home_only_in_the_dock_and_standing_still() {
 }
 
 void test_tools_buttons_do_not_overlap() {
-    const Rect* all[] = {&kBeep, &kDrive, &kSetHome, &kReset, &kWifi, &kTabHome, &kTabDetails, &kTabTests, &kStopBar};
+    const Rect* all[] = {&kBeep,       &kSetHome, &kReset,    &kWifi,   &kTabHome,
+                         &kTabDetails, &kTabTag,  &kTabTests, &kStopBar};
     for (int y = 0; y < 240; ++y) {
         for (int x = 0; x < 320; ++x) {
             int hits = 0;
@@ -227,19 +250,23 @@ void test_motion_detector() {
     uint16_t enc = 65535;
     for (int i = 0; i < 20; ++i) m.onEncoders(enc = static_cast<uint16_t>(enc + 2), 100, now += 15);
     TEST_ASSERT_TRUE(m.moving(now));
+    TEST_ASSERT_LESS_THAN(200, m.stillMs(now));
     for (int i = 0; i < 100; ++i) m.onEncoders(enc, 100, now += 15);
     TEST_ASSERT_FALSE(m.moving(now));
+    TEST_ASSERT_GREATER_THAN(1000, m.stillMs(now));
 }
 
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_stop_bar_works_on_every_page);
+    RUN_TEST(test_tag_buttons_only_work_on_the_tag_page);
     RUN_TEST(test_whole_screen_stops_while_moving);
+    RUN_TEST(test_finger_already_on_the_screen_stops_when_moving_starts);
     RUN_TEST(test_second_finger_also_stops);
     RUN_TEST(test_release_needs_a_full_hold);
     RUN_TEST(test_touch_that_stopped_cannot_release);
     RUN_TEST(test_sliding_off_or_second_finger_cancels_release);
-    RUN_TEST(test_drive_needs_confirmation);
+    RUN_TEST(test_reset_needs_confirmation);
     RUN_TEST(test_tests_refused_when_not_ready);
     RUN_TEST(test_wifi_setup_works_without_robot_but_asks_first);
     RUN_TEST(test_set_home_asks_first);
