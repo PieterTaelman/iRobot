@@ -19,6 +19,11 @@ constexpr uint32_t kDrawMs = 500;
 constexpr uint32_t kResetHoldMs = 1500;
 constexpr int kButtonTop = 180;
 
+// RGB888 colors: the display library reads a uint32_t as RGB888 and an int as RGB565.
+constexpr uint32_t kInsideColor = 0xB01818u;
+constexpr uint32_t kOutsideColor = 0x18803Cu;
+constexpr uint32_t kIdleButton = 0x26323Cu;
+
 struct Sighting {
     uint64_t address;
     uint8_t addressType;
@@ -110,7 +115,7 @@ void drawPlace(int x, Place place, const char* name, uint32_t color) {
         g_canvas.drawString("no data yet", x + 6, 112);
     }
     const bool active = g_place == place;
-    g_canvas.fillRoundRect(x + 4, kButtonTop, 152, 56, 8, active ? color : 0x2945);
+    g_canvas.fillRoundRect(x + 4, kButtonTop, 152, 56, 8, active ? color : kIdleButton);
     g_canvas.setFont(&fonts::FreeSansBold12pt7b);
     g_canvas.setTextDatum(middle_center);
     g_canvas.drawString(name, x + 80, kButtonTop + 28);
@@ -127,7 +132,7 @@ void draw(uint32_t now) {
         g_canvas.drawString(String((now - g_signalMs) / 1000) + " s ago, " +
                                 (g_frame == tag::Frame::Long ? "long" : "short") + " message",
                             8, 52);
-        g_canvas.drawString("Found " + String(g_tracker.recognised()) + "x, last new address " +
+        g_canvas.drawString("Found " + String(g_tracker.recognised()) + "x, new address " +
                                 String((now - g_changeMs) / 60000) + " min ago",
                             8, 74);
     } else {
@@ -137,8 +142,8 @@ void draw(uint32_t now) {
         g_canvas.drawString("Tags nearby: " + String(g_tracker.known()) + ", no answer: " + String(g_failedChecks),
                             8, 44);
     }
-    drawPlace(0, kInside, "Inside", 0xB800);
-    drawPlace(160, kOutside, "Outside", 0x0400);
+    drawPlace(0, kInside, "Inside", kInsideColor);
+    drawPlace(160, kOutside, "Outside", kOutsideColor);
     g_canvas.pushSprite(0, 0);
 }
 
