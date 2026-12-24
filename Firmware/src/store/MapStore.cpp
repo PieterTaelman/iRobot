@@ -83,6 +83,28 @@ bool MapStore::saveTlsCert(const std::string& certPem, const std::string& keyPem
     return true;
 }
 
+SleepSettings MapStore::loadSleepSettings() {
+    SleepSettings settings;
+    Preferences prefs;
+    if (prefs.begin(kPrefsNamespace, true)) {
+        settings = SleepSettings::limited(prefs.getInt("slpmin", settings.awakeMinutes),
+                                          prefs.getInt("slpbat", settings.minBatteryPercent));
+        prefs.end();
+    }
+    return settings;
+}
+
+bool MapStore::saveSleepSettings(const SleepSettings& settings) {
+    Preferences prefs;
+    if (!prefs.begin(kPrefsNamespace, false)) {
+        return false;
+    }
+    const bool ok = prefs.putInt("slpmin", settings.awakeMinutes) > 0 &&
+                    prefs.putInt("slpbat", settings.minBatteryPercent) > 0;
+    prefs.end();
+    return ok;
+}
+
 bool MapStore::loadMap(MapData& out, std::string& error) {
     if (!fsReady_ || !LittleFS.exists(kMapPath)) {
         error = "no saved map";

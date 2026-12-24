@@ -25,6 +25,12 @@ public interface IRobotGateway
         bool? on,
         CancellationToken cancellationToken);
 
+    ValueTask SendSleepSettingsAsync(
+        Guid robotId,
+        int awakeMinutes,
+        int minBatteryPercent,
+        CancellationToken cancellationToken);
+
     ValueTask SyncMapAsync(Guid robotId, Map map, CancellationToken cancellationToken);
 
     ValueTask StartRunAsync(

@@ -1,6 +1,7 @@
 using Irb.Core.Application.UseCases.Remote.Commands.SeekDock;
 using Irb.Core.Application.UseCases.Remote.Commands.SendDrive;
 using Irb.Core.Application.UseCases.Remote.Commands.SendMapping;
+using Irb.Core.Application.UseCases.Remote.Commands.SetSleepSettings;
 using Irb.Core.Application.UseCases.Remote.Commands.StopRobot;
 using Mediator;
 using Microsoft.AspNetCore.SignalR;
@@ -34,4 +35,9 @@ public sealed class RobotHub(ISender sender) : Hub
 
     public Task SendMappingCommand(Guid robotId, string command, string? kind, bool? on) =>
         sender.Send(new SendMappingCommand(robotId, command, kind, on), Context.ConnectionAborted).AsTask();
+
+    public Task SetSleepSettings(Guid robotId, int awakeMinutes, int minBatteryPercent) =>
+        sender.Send(
+            new SetSleepSettingsCommand(robotId, awakeMinutes, minBatteryPercent),
+            Context.ConnectionAborted).AsTask();
 }

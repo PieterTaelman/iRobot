@@ -110,6 +110,19 @@ The app refuses a file that was built with another password: after such an updat
 `screen` message: at most twice per second after a change, and every 5 seconds for new viewers. The robot page in the web
 app draws it. It is view only.
 
+## Keeping the robot awake
+
+In Passive mode the robot falls asleep after about 5 minutes. The Core2 decides when that may happen
+(`lib/RoombaOI/src/SleepKeeper.h`):
+
+- **Stay awake:** until 30 minutes after the last touch on the screen or command from the app, the Core2 switches the robot
+  to Safe mode and back every 2 minutes. The robot does not move.
+- **May sleep:** after that, or when the battery is below 25%.
+- **Hands off:** on the dock or charger, while the robot moves or is stopped, and during an update.
+- **Waking:** using the screen or the app takes the 5 V off the USB port for 4 seconds, at most 3 times.
+
+The time and the battery limit are on the **Settings** page of the app, under **Robot sleep**. The Core2 keeps them.
+
 ## No connection to the robot
 
 The bottom line of the **Details** tab tells how far the USB connection gets:
@@ -117,6 +130,7 @@ The bottom line of the **Details** tab tells how far the USB connection gets:
 | Text | Meaning |
 |---|---|
 | `USB: module not found` | The Core2 cannot reach the USB module: check the DIP switches and the stacking |
+| `No answer: press CLEAN to wake it` | The cable works, but the robot sends no sensor data: it sleeps. Press CLEAN once, or put it on the dock |
 | `USB: nothing on the cable` | No device on the USB-A port: check the cable (it must carry data), the 5 V line above it, and wake the robot |
 | `USB: device found, no answer yet` | A device is there, but it does not start: unplug the cable and plug it in again |
 | `USB: 27A6:0002 no serial` | The device answers, but its serial port does not start |

@@ -78,6 +78,13 @@ public sealed class RobotGateway : IRobotGateway
         return SendAsync(robotId, payload, cancellationToken);
     }
 
+    public ValueTask SendSleepSettingsAsync(
+        Guid robotId,
+        int awakeMinutes,
+        int minBatteryPercent,
+        CancellationToken cancellationToken) =>
+        SendAsync(robotId, new { t = "sleep.set", min = awakeMinutes, bat = minBatteryPercent }, cancellationToken);
+
     public ValueTask SyncMapAsync(Guid robotId, Map map, CancellationToken cancellationToken)
     {
         var payload = new

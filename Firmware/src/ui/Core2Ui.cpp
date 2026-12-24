@@ -14,6 +14,8 @@ using touchui::Rect;
 
 namespace {
 
+constexpr uint32_t kUsbPortOffMs = 4000;
+
 // RGB888 colors.
 constexpr uint32_t kBlack = 0x000000u;
 constexpr uint32_t kWhite = 0xFFFFFFu;
@@ -71,10 +73,21 @@ bool isTab(Page page) { return page == Page::Home || page == Page::Details || pa
 
 void Core2Ui::begin() {
     auto cfg = M5.config();
+    // When only the Core2 restarts, the robot keeps its USB port half way a message and then never sends data again.
+    // Without 5 V for a moment, it sees the same as a cable that is unplugged and plugged in, and starts fresh.
+    cfg.output_power = false;
     M5.begin(cfg);
+    delay(kUsbPortOffMs);
+    M5.Power.setExtOutput(true);
     // Keep the rotation the library picks for this board: 320 x 240 landscape with the printed circles at the bottom.
     // On this Core2 setRotation(1) is portrait.
     fillPage(kBlack);
+}
+
+void Core2Ui::restartUsbPort() {
+    portOff_ = true;
+    portOffMs_ = millis();
+    M5.Power.setExtOutput(false);
 }
 
 void Core2Ui::fillPage(uint32_t color) {
@@ -308,6 +321,11 @@ void Core2Ui::drawHome(const UiSnapshot& snap) {
 
 /// The robot's USB port only wakes up when the module gives it 5 V, which comes from the Core2.
 void Core2Ui::checkPower(uint32_t now) {
+    if (portOff_) {
+        if (now - portOffMs_ < kUsbPortOffMs) return;
+        portOff_ = false;
+        M5.Power.setExtOutput(true);
+    }
     if (!power_.empty() && now - lastPowerMs_ < 2000) return;
     lastPowerMs_ = now;
     // M5Unified turns the output on at the start, but skips that when the battery seems empty.

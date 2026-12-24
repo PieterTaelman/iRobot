@@ -54,6 +54,12 @@ export interface LiveRecordingState {
   closable: boolean;
 }
 
+/** Kept on the M5Stack itself; `awakeMinutes` 0 lets the robot sleep whenever it wants. */
+export interface RobotSleepSettings {
+  awakeMinutes: number;
+  minBatteryPercent: number;
+}
+
 export interface RobotTelemetry {
   x: number;
   y: number;
@@ -67,6 +73,8 @@ export interface RobotTelemetry {
   wheelDrop: number;
   run: LiveRunState | null;
   recording: LiveRecordingState | null;
+  /** Missing when the M5Stack runs older firmware. */
+  sleep?: RobotSleepSettings | null;
   timestamp: string;
 }
 

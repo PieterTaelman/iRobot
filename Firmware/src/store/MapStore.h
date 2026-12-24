@@ -3,6 +3,7 @@
 #include <string>
 
 #include "MapData.h"
+#include "SleepKeeper.h"
 
 namespace irb {
 
@@ -31,6 +32,9 @@ public:
     /// True once after requestSetup(); reading it clears the request.
     bool takeSetupRequest();
     bool saveTlsCert(const std::string& certPem, const std::string& keyPem);
+
+    SleepSettings loadSleepSettings();
+    bool saveSleepSettings(const SleepSettings& settings);
 
     bool loadMap(MapData& out, std::string& error);
     bool saveMap(const MapData& map);

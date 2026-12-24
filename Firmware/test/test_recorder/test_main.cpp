@@ -176,6 +176,18 @@ void test_protocol_and_map_sync_roundtrip() {
     std::string encoded = proto::encodeTelemetry(tele);
     TEST_ASSERT_NOT_NULL(std::strstr(encoded.c_str(), "\"bat\":91"));
     TEST_ASSERT_NOT_NULL(std::strstr(encoded.c_str(), "\"closable\":true"));
+    TEST_ASSERT_NOT_NULL(std::strstr(encoded.c_str(), "\"sleep\":{\"min\":30,\"bat\":25}"));
+}
+
+void test_protocol_sleep_settings() {
+    proto::InboundMessage msg;
+    std::string err;
+    TEST_ASSERT_TRUE(proto::parseInbound("{\"t\":\"sleep.set\",\"min\":60,\"bat\":40}", msg, err));
+    TEST_ASSERT_TRUE(msg.type == proto::InboundType::SleepSet);
+    TEST_ASSERT_EQUAL(60, msg.sleep.awakeMinutes);
+    TEST_ASSERT_EQUAL(40, msg.sleep.minBatteryPercent);
+    // Half a message must not change the other value.
+    TEST_ASSERT_FALSE(proto::parseInbound("{\"t\":\"sleep.set\",\"min\":60}", msg, err));
 }
 
 void test_odometry_gyro_fusion() {
@@ -195,6 +207,7 @@ int main() {
     RUN_TEST(test_planner_two_rooms_via_channel_and_no_lanes_outside);
     RUN_TEST(test_planner_large_map_switches_to_100mm_cells);
     RUN_TEST(test_protocol_and_map_sync_roundtrip);
+    RUN_TEST(test_protocol_sleep_settings);
     RUN_TEST(test_odometry_gyro_fusion);
     return UNITY_END();
 }

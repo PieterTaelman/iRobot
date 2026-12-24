@@ -6,6 +6,7 @@ import {
   LinkMode,
   RecordingClosedEvent,
   RecordingPointsEvent,
+  RobotSleepSettings,
   RobotTelemetry,
   normalizeGeoPoints,
 } from './robot-link.models';
@@ -187,6 +188,15 @@ export class RobotLink {
     }
   }
 
+  /** The robot answers with its new settings in the telemetry. */
+  async sendSleepSettings({ awakeMinutes, minBatteryPercent }: RobotSleepSettings): Promise<void> {
+    if (this.mode() === 'direct' && this.directSocket?.readyState === WebSocket.OPEN) {
+      this.directSocket.send(JSON.stringify({ t: 'sleep.set', min: awakeMinutes, bat: minBatteryPercent }));
+      return;
+    }
+    await this.hub.setSleepSettings(this.activeRobotId, awakeMinutes, minBatteryPercent);
+  }
+
   private setMode(next: LinkMode): void {
     if (this.mode() !== next) {
       this.mode.set(next);
@@ -201,6 +211,7 @@ export class RobotLink {
         case 'tele': {
           const pose = (msg['pose'] as number[]) ?? [0, 0, 0];
           const wheels = (msg['wheels'] as number[]) ?? [0, 0];
+          const sleep = msg['sleep'] as Record<string, unknown> | undefined;
           const tele: RobotTelemetry = {
             x: pose[0] ?? 0,
             y: pose[1] ?? 0,
@@ -220,6 +231,7 @@ export class RobotLink {
                   closable: Boolean((msg['rec'] as Record<string, unknown>)['closable']),
                 }
               : null,
+            sleep: sleep ? { awakeMinutes: Number(sleep['min']), minBatteryPercent: Number(sleep['bat']) } : null,
             timestamp: new Date().toISOString(),
           };
           this.latestTelemetry.set(tele);

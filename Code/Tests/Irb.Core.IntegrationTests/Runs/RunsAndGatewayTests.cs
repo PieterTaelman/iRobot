@@ -93,6 +93,7 @@ public sealed class RunsAndGatewayTests
             bump = 0,
             cliff = 0,
             drop = 0,
+            sleep = new { min = 30, bat = 25 },
         }, ct);
 
         await Task.Delay(100, ct);
@@ -101,6 +102,7 @@ public sealed class RunsAndGatewayTests
         status.Connected.ShouldBeTrue();
         status.Telemetry.ShouldNotBeNull();
         status.Telemetry.BatteryPercent.ShouldBe(88);
+        status.Telemetry.Sleep.ShouldBe(new RobotSleepSettingsDto(30, 25));
 
         // The robot's own display reaches the web app through the hub.
         var screenReceived = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -141,6 +143,17 @@ public sealed class RunsAndGatewayTests
         var driveMsg = await ReceiveJsonAsync(socket, ct);
         driveMsg.GetProperty("t").GetString().ShouldBe("drive");
         driveMsg.GetProperty("l").GetInt32().ShouldBe(120);
+
+        // Sleep settings reach the robot; values outside the limits do not.
+        var sleepUrl = $"/api/v1/robots/{robot.Id}/remote/sleep";
+        var badSleepResp = await _client.PutAsJsonAsync(sleepUrl, new RobotSleepSettingsDto(30, 5), ct);
+        badSleepResp.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var sleepResp = await _client.PutAsJsonAsync(sleepUrl, new RobotSleepSettingsDto(60, 40), ct);
+        sleepResp.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        var sleepMsg = await ReceiveJsonAsync(socket, ct);
+        sleepMsg.GetProperty("t").GetString().ShouldBe("sleep.set");
+        sleepMsg.GetProperty("min").GetInt32().ShouldBe(60);
+        sleepMsg.GetProperty("bat").GetInt32().ShouldBe(40);
 
         // Start a cleaning run via REST.
         var startResp = await _client.PostAsJsonAsync(

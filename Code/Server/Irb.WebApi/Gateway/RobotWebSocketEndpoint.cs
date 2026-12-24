@@ -329,6 +329,11 @@ public static class RobotWebSocketEndpoint
             rec = new RobotLiveRecordingDto(kind ?? "none", GetInt(recEl, "n"), closable);
         }
 
+        // Older firmware does not send this.
+        var sleep = root.TryGetProperty("sleep", out var sleepEl) && sleepEl.ValueKind == JsonValueKind.Object
+            ? new RobotSleepSettingsDto(GetInt(sleepEl, "min"), GetInt(sleepEl, "bat"))
+            : null;
+
         TryGetString(root, "oi", out var oiMode);
         return new RobotTelemetryDto(
             x,
@@ -343,7 +348,8 @@ public static class RobotWebSocketEndpoint
             GetInt(root, "drop"),
             run,
             rec,
-            now);
+            now,
+            sleep);
     }
 
     private static RobotScreenDto ParseScreen(JsonElement root)

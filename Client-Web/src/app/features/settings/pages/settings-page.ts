@@ -5,6 +5,7 @@ import { Dispatcher } from '@ngrx/signals/events';
 import { MessageService } from '@openng/optimus-ui/api';
 import { ActiveRobotSession } from '../../../core/robot-link/active-robot-session';
 import { RobotLink } from '../../../core/robot-link/robot-link';
+import { RobotSleepSettings } from '../../../core/robot-link/robot-link.models';
 import { AppSettingsStore } from '../data-access/app-settings-store';
 import { settingsPageEvents } from '../data-access/settings.events';
 import { ThemePreference, TurnSensitivity } from '../data-access/settings.models';
@@ -213,6 +214,62 @@ import { ThemePreference, TurnSensitivity } from '../data-access/settings.models
         </div>
       </div>
 
+      <!-- Robot sleep, kept on the M5Stack -->
+      <div class="irb-card flex flex-col gap-4">
+        <div>
+          <h2 class="m-0 text-sm font-bold text-irb-text">Robot sleep</h2>
+          <p class="m-0 mt-0.5 text-xs text-irb-muted">
+            The M5Stack keeps the robot awake and lets it sleep. These settings are saved on the M5Stack.
+          </p>
+        </div>
+
+        @if (sleep(); as current) {
+          <div class="flex flex-col gap-2">
+            <span class="text-sm font-semibold text-irb-text">Stay awake after last use</span>
+            <div class="grid grid-cols-5 gap-1 rounded-xl bg-irb-subtle p-1">
+              @for (opt of awakeOptions; track opt.value) {
+                <button
+                  type="button"
+                  class="irb-touch min-h-10 cursor-pointer rounded-lg border-0 text-xs font-semibold transition-colors"
+                  [attr.aria-pressed]="current.awakeMinutes === opt.value"
+                  [class.bg-irb-panel]="current.awakeMinutes === opt.value"
+                  [class.text-irb-accent]="current.awakeMinutes === opt.value"
+                  [class.shadow-sm]="current.awakeMinutes === opt.value"
+                  [class.bg-transparent]="current.awakeMinutes !== opt.value"
+                  [class.text-irb-muted]="current.awakeMinutes !== opt.value"
+                  (click)="saveSleep({ awakeMinutes: opt.value, minBatteryPercent: current.minBatteryPercent })"
+                >
+                  {{ opt.label }}
+                </button>
+              }
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-2 border-t border-irb-border pt-3">
+            <span class="text-sm font-semibold text-irb-text">Let it sleep when the battery is below</span>
+            <div class="grid grid-cols-4 gap-1 rounded-xl bg-irb-subtle p-1">
+              @for (opt of batteryOptions; track opt.value) {
+                <button
+                  type="button"
+                  class="irb-touch min-h-10 cursor-pointer rounded-lg border-0 text-xs font-semibold transition-colors"
+                  [attr.aria-pressed]="current.minBatteryPercent === opt.value"
+                  [class.bg-irb-panel]="current.minBatteryPercent === opt.value"
+                  [class.text-irb-accent]="current.minBatteryPercent === opt.value"
+                  [class.shadow-sm]="current.minBatteryPercent === opt.value"
+                  [class.bg-transparent]="current.minBatteryPercent !== opt.value"
+                  [class.text-irb-muted]="current.minBatteryPercent !== opt.value"
+                  (click)="saveSleep({ awakeMinutes: current.awakeMinutes, minBatteryPercent: opt.value })"
+                >
+                  {{ opt.label }}
+                </button>
+              }
+            </div>
+          </div>
+        } @else {
+          <p class="m-0 text-xs text-irb-muted">Not available: the M5Stack is offline or needs a firmware update.</p>
+        }
+      </div>
+
       <!-- Appearance -->
       <div class="irb-card flex flex-col gap-3">
         <h2 class="m-0 text-sm font-bold text-irb-text">Appearance</h2>
@@ -296,6 +353,26 @@ export class SettingsPage {
     { label: 'System', value: 'system' },
   ];
 
+  protected readonly awakeOptions: readonly { label: string; value: number }[] = [
+    { label: 'Off', value: 0 },
+    { label: '15 min', value: 15 },
+    { label: '30 min', value: 30 },
+    { label: '1 h', value: 60 },
+    { label: '2 h', value: 120 },
+  ];
+
+  protected readonly batteryOptions: readonly { label: string; value: number }[] = [
+    { label: '15%', value: 15 },
+    { label: '25%', value: 25 },
+    { label: '40%', value: 40 },
+    { label: '60%', value: 60 },
+  ];
+
+  /** What the M5Stack itself reports, so a button only lights up once the robot has the new value. */
+  protected readonly sleep = computed(() =>
+    this.link.mode() === 'offline' ? null : (this.link.latestTelemetry()?.sleep ?? null),
+  );
+
   protected readonly activeRobotMaxSpeed = computed(() => this.session.activeRobot()?.maxDriveSpeedMmPerSec ?? 250);
 
   protected saveToken(): void {
@@ -336,6 +413,14 @@ export class SettingsPage {
 
   protected toggleWakeLock(): void {
     this.dispatcher.dispatch(settingsPageEvents.keepScreenAwakeToggled(!this.settings.keepScreenAwake()));
+  }
+
+  protected async saveSleep(next: RobotSleepSettings): Promise<void> {
+    try {
+      await this.link.sendSleepSettings(next);
+    } catch {
+      this.messages.add({ severity: 'error', summary: 'The robot did not get the new setting', life: 4000 });
+    }
   }
 
   protected setTheme(value: ThemePreference): void {

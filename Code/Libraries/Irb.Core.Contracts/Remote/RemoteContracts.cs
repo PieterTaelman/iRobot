@@ -4,6 +4,9 @@ public sealed record DriveCommandRequest(int Left, int Right, int Seq = 0);
 
 public sealed record MappingCommandRequest(string Command, string? Kind = null, bool? On = null);
 
+/// <summary>How long the robot stays awake after its last use, and below which battery level it may sleep earlier.</summary>
+public sealed record RobotSleepSettingsDto(int AwakeMinutes, int MinBatteryPercent);
+
 public sealed record RobotLiveRunDto(
     Guid? RunId,
     string State,
@@ -31,7 +34,8 @@ public sealed record RobotTelemetryDto(
     int WheelDrop,
     RobotLiveRunDto? Run,
     RobotLiveRecordingDto? Recording,
-    DateTimeOffset Timestamp);
+    DateTimeOffset Timestamp,
+    RobotSleepSettingsDto? Sleep = null);
 
 /// <summary>One shape on the robot's own 320x240 display. Kind is fill, outline, center or left (the last two are text).</summary>
 public sealed record RobotScreenItemDto(
