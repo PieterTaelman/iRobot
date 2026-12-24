@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <NimBLEDevice.h>
+#include <esp_bt.h>
 #include <freertos/queue.h>
 
 #include <string>
@@ -37,6 +38,8 @@ class ScanCallbacks : public NimBLEScanCallbacks {
 ScanCallbacks g_scanCallbacks;
 
 }  // namespace
+
+void TagScanner::releaseUnusedMemory() { esp_bt_controller_mem_release(ESP_BT_MODE_CLASSIC_BT); }
 
 void TagScanner::start() {
     problem_ = nullptr;

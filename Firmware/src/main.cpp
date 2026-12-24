@@ -700,6 +700,7 @@ void networkTask(void*) {
 
 void setup() {
     Serial.begin(115200);
+    irb::TagScanner::releaseUnusedMemory();
     g_ui.begin();
     g_store.begin();
     g_store.loadConfig(g_cfg);
