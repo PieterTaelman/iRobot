@@ -90,6 +90,7 @@ bool g_wasCdcMounted = false;
 bool g_haveSensors = false;
 SensorData g_sensors{};
 uint32_t g_lastFrameMs = 0;
+bool g_robotSilent = false;
 uint32_t g_lastStreamStartMs = 0;
 uint32_t g_fpsWindowStartMs = 0;
 uint32_t g_fpsWindowFrames = 0;
@@ -177,6 +178,10 @@ void onSensorFrame(const uint8_t* payload, size_t len) {
     g_haveSensors = true;
     const uint32_t now = millis();
     g_lastFrameMs = now;
+    if (g_robotSilent) {
+        g_robotSilent = false;
+        setStatus("The robot answers");
+    }
     g_motion.onEncoders(decoded.leftEncoder, decoded.rightEncoder, now);
 
     // Fuse the z-axis gyro when available to reduce wheel slip heading drift. The Core2 IMU sits in the battery
@@ -698,6 +703,9 @@ void loop() {
         now = millis();
         if (now - std::max(g_lastFrameMs, g_lastStreamStartMs) > kStreamWatchdogMs) {
             startSensorStream();
+            // The robot's USB chip accepts bytes while the robot itself sleeps.
+            g_robotSilent = true;
+            setStatus("No answer: press CLEAN to wake it");
         }
     }
 

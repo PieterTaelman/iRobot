@@ -30,6 +30,7 @@ constexpr uint8_t kModeRegister = 27 << 3;
 constexpr uint8_t kLineRegister = 31 << 3;
 constexpr uint8_t kModeSendsFrames = 1 << 3;
 
+constexpr uint32_t kWriteWaitMs = 20;
 constexpr uint32_t kMax3421ClockHz = 26000000;  // MAX3421E maximum
 
 // MAX3421E on the Core2 M-Bus SPI pins (IRobot-Plan.md section 3.1).
@@ -47,7 +48,8 @@ void usbHostTask(void*) {
     uint32_t lastPollMs = 0;
     uint32_t lastLookMs = 0;
     for (;;) {
-        g_usbHost.task();
+        // Not longer than this: without a limit the task sleeps until the next event, and never gets to the checks below.
+        g_usbHost.task(10);
         const uint32_t now = millis();
         // The chip reports a new device with one short pulse on INT, and the library ignores INT while it uses the
         // SPI bus. A missed pulse would leave the robot unnoticed until the next restart, so also ask now and then.
@@ -106,12 +108,11 @@ void tuh_umount_cb(uint8_t daddr) {
 }
 
 void tuh_cdc_mount_cb(uint8_t idx) {
+    // The library already set 115200 8N1 with DTR and RTS on. Do not send settings from here: that waits for the robot's
+    // answer inside the USB task, without a time limit. When that answer stays away, the watchdog restarts the Core2.
     g_serialHost.mount(idx);
-    // Roomba 965 OI serial settings: 115200 8N1 with DTR asserted.
-    g_serialHost.setBaudrate(115200);
-    g_serialHost.setDtrRts(true, false);
     g_cdcMounted.store(true);
-    Serial.printf("[usb] CDC-ACM mounted idx=%u (115200 8N1, DTR on)\r\n", idx);
+    Serial.printf("[usb] CDC-ACM mounted idx=%u (115200 8N1)\r\n", idx);
 }
 
 void tuh_cdc_umount_cb(uint8_t idx) {
@@ -143,8 +144,11 @@ bool Max3421Link::begin() {
 
     g_serialHost.begin(115200);
 
-    // Pin TinyUSB host polling to Core 0 so the 66 Hz Roomba control loop stays deterministic on Core 1.
-    BaseType_t ok = xTaskCreatePinnedToCore(usbHostTask, "usbh_max3421", 4096, nullptr, 3, nullptr, 0);
+    // Same core as the library's interrupt task, and a lower priority. That task reports a finished transfer just before
+    // it marks the USB chip as free. On another core this task could ask for the next transfer in between, and the
+    // library then never starts it: the robot stayed unconnected or silent.
+    BaseType_t ok =
+        xTaskCreatePinnedToCore(usbHostTask, "usbh_max3421", 4096, nullptr, 3, nullptr, ARDUINO_RUNNING_CORE);
     if (ok != pdPASS) {
         Serial.println("[usb] ERROR: failed to create USB host task.");
         return false;
@@ -179,6 +183,13 @@ uint16_t Max3421Link::productId() const {
 bool Max3421Link::write(const uint8_t* data, size_t len) {
     if (!isCdcMounted()) {
         return false;
+    }
+    // The library waits without a time limit when its buffer is full, which would also stop the deadman check.
+    const uint32_t startMs = millis();
+    while (g_serialHost.availableForWrite() < static_cast<int>(len)) {
+        if (millis() - startMs >= kWriteWaitMs || !isCdcMounted()) return false;
+        g_serialHost.flush();
+        delay(1);
     }
     size_t written = g_serialHost.write(data, len);
     g_serialHost.flush();
