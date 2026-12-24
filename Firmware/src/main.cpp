@@ -21,6 +21,7 @@
 #include "Banner.h"
 #include "Drive.h"
 #include "EStop.h"
+#include "HomePosition.h"
 #include "MapData.h"
 #include "Mission.h"
 #include "OILink.h"
@@ -362,6 +363,25 @@ void stepDriveTest(uint32_t now) {
     }
 }
 
+/// Makes the dock where the robot stands now the (0, 0) of the map. The saved maps do not change.
+void setHomeHere() {
+    const uint32_t now = millis();
+    HomeCheck check;
+    check.busy = updating() || g_recorder.active() || g_mode == ControlMode::Mission ||
+                 g_mode == ControlMode::DriveTest;
+    check.moving = robotMoving(now);
+    check.freshSensors = g_link.isCdcMounted() && g_haveSensors && now - g_lastFrameMs <= kSensorTimeoutMs;
+    check.charging = g_sensors.chargingSources != 0;
+    if (const char* refusal = homeRefusal(check)) {
+        setStatus(refusal);
+        g_ui.beepError();
+        return;
+    }
+    g_odo.reset();
+    setStatus("Home set: this dock is X 0, Y 0");
+    g_ui.beepOk();
+}
+
 void handleUiAction(touchui::Action action) {
     if (action == touchui::Action::None) return;
 
@@ -389,6 +409,11 @@ void handleUiAction(touchui::Action action) {
         sendStopPassive("Restarting...");
         delay(200);
         ESP.restart();
+    }
+
+    if (action == touchui::Action::SetHome) {
+        setHomeHere();
+        return;
     }
 
     // For a refused test this sets the reason on the screen.
