@@ -1,0 +1,88 @@
+<div class="irb-grid-bg px-3 pt-3 pb-1">
+  <div class="mx-auto flex max-w-[720px] items-center gap-3">
+    <a routerLink="/clean" aria-label="Back to home" class="irb-icon-btn h-12 w-12 no-underline">
+      <svg aria-hidden="true" viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2.2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+      </svg>
+    </a>
+    <h1 class="irb-page-title">Radar</h1>
+    <div class="ml-auto flex rounded-2xl bg-irb-panel p-1 text-sm font-semibold shadow-sm">
+      <span class="flex h-10 items-center rounded-xl bg-irb-accent px-3 text-white">Bluetooth</span>
+      <span class="flex h-10 items-center px-3 text-irb-muted">Lidar later</span>
+    </div>
+  </div>
+
+  <irb-radar-view
+    class="mt-2"
+    [rings]="zones"
+    [lit]="dogInRange()?.zone ?? null"
+    [litName]="dogInRange()?.name ?? ''"
+    [sweeping]="listening()"
+    [label]="radarLabel()"
+  />
+</div>
+
+<div class="mx-auto flex max-w-[720px] flex-col gap-3 px-3 pt-2 pb-4">
+  <section class="irb-card flex flex-col gap-3" aria-label="Dog's tag">
+    <div>
+      <div class="font-display text-3xl leading-tight font-bold text-irb-text">{{ headline().title }}</div>
+      <div class="text-sm text-irb-muted">{{ headline().detail }}</div>
+    </div>
+
+    @if (noSignal()) {
+      <p class="m-0 rounded-xl bg-irb-accent-soft px-3 py-2 text-sm text-irb-text">
+        This does not mean the dog is outside. The tag may be blocked or its battery empty.
+      </p>
+    } @else if (dogInRange()) {
+      <p class="m-0 text-xs text-irb-muted">Rough distance from the signal strength. The direction is unknown.</p>
+    }
+
+    @if (scan(); as current) {
+      <button
+        type="button"
+        [class]="current.running ? 'irb-btn-charcoal' : 'irb-btn-primary'"
+        [disabled]="store.switching()"
+        (click)="switchScan(!current.running)"
+      >
+        {{ current.running ? 'Stop scanning' : 'Start scanning' }}
+      </button>
+    }
+  </section>
+
+  @if (scan()?.running) {
+    <section class="irb-card" aria-label="Detected">
+      <h2 class="m-0 mb-1 text-sm font-bold text-irb-text">Detected</h2>
+      <ul class="m-0 list-none p-0">
+        @for (tag of detected(); track tag.id) {
+          <li class="flex items-center gap-3 border-0 border-t border-solid border-irb-border py-2.5 first:border-t-0">
+            <span
+              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+              [class]="tag.isDog ? 'bg-irb-accent-soft text-irb-accent' : 'bg-irb-subtle text-irb-muted'"
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                class="h-5 w-5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <path stroke-linecap="round" stroke-linejoin="round" d="M7 7l10 10-5 5V2l5 5L7 17" />
+              </svg>
+            </span>
+            <div class="min-w-0 flex-1">
+              <div class="truncate text-sm font-semibold text-irb-text">{{ tag.name }}</div>
+              <div class="text-xs text-irb-muted">{{ tag.hint }}</div>
+            </div>
+            <div class="shrink-0 text-right">
+              <div class="text-sm font-semibold text-irb-text">{{ tag.heard ? zones[tag.zone] : 'No signal' }}</div>
+              <div class="text-xs text-irb-muted tabular-nums">{{ tag.rssi }} dBm · {{ tag.age }}</div>
+            </div>
+          </li>
+        } @empty {
+          <li class="py-2 text-sm text-irb-muted">Nothing heard yet.</li>
+        }
+      </ul>
+    </section>
+  }
+</div>

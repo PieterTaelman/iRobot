@@ -1,6 +1,7 @@
 #include "TagFinder.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace tag {
 
@@ -13,6 +14,19 @@ Frame findMyFrame(const uint8_t* data, size_t len) {
 bool isRebelBrand(const std::string& brand) {
     // The apostrophe in the brand is a special character, so only the plain words are compared.
     return brand.rfind("Fresh", 0) == 0 && brand.find("Rebel") != std::string::npos;
+}
+
+std::string readableBrand(const std::string& brand) {
+    std::string out;
+    for (size_t i = 0; i < brand.size() && brand[i] != '\0'; ++i) {
+        if (brand.compare(i, 3, "\xE2\x80\x99") == 0) {  // the curly apostrophe of "Fresh 'n Rebel"
+            out += '\'';
+            i += 2;
+        } else if (brand[i] >= 0x20 && brand[i] < 0x7F) {
+            out += brand[i];
+        }
+    }
+    return out.substr(0, sizeof(Nearby::brand) - 1);
 }
 
 Tracker::Known* Tracker::find(uint64_t address) {
@@ -38,11 +52,12 @@ void Tracker::makeRoom(uint32_t nowMs) {
 Verdict Tracker::seen(uint64_t address, int rssi, uint32_t nowMs) {
     if (Known* k = find(address)) {
         k->rssi = rssi;
+        k->smoothRssi = nowMs - k->lastSeenMs > kSmoothMs ? rssi : k->smoothRssi + 0.3f * (rssi - k->smoothRssi);
         k->lastSeenMs = nowMs;
         return k->verdict;
     }
     makeRoom(nowMs);
-    known_.push_back({address, Verdict::Unknown, rssi, 0, nowMs, nowMs});
+    known_.push_back({address, Verdict::Unknown, rssi, 0, nowMs, nowMs, ++lastId_, static_cast<float>(rssi), {}});
     return Verdict::Unknown;
 }
 
@@ -61,7 +76,7 @@ bool Tracker::nextToCheck(uint32_t nowMs, uint64_t& address) const {
     return true;
 }
 
-void Tracker::checked(uint64_t address, CheckResult result, uint32_t nowMs) {
+void Tracker::checked(uint64_t address, CheckResult result, uint32_t nowMs, const std::string& brand) {
     Known* k = find(address);
     if (k == nullptr) return;
     k->lastAttemptMs = nowMs;
@@ -69,6 +84,34 @@ void Tracker::checked(uint64_t address, CheckResult result, uint32_t nowMs) {
     if (result == CheckResult::Failed) return;
     if (result == CheckResult::Ours && k->verdict != Verdict::Ours) ++recognised_;
     k->verdict = result == CheckResult::Ours ? Verdict::Ours : Verdict::Other;
+    k->brand = readableBrand(brand);
+}
+
+size_t Tracker::nearby(uint32_t nowMs, std::array<Nearby, kMaxNearby>& out) const {
+    const Known* ours = nullptr;
+    std::vector<const Known*> list;
+    for (const Known& k : known_) {
+        if (k.verdict == Verdict::Ours) {
+            // The addresses our tag used before are still known. Only the latest one is the tag.
+            if (ours == nullptr || nowMs - k.lastSeenMs < nowMs - ours->lastSeenMs) ours = &k;
+        } else if (nowMs - k.lastSeenMs <= kNearbyMs) {
+            list.push_back(&k);
+        }
+    }
+    std::sort(list.begin(), list.end(), [](const Known* a, const Known* b) { return a->smoothRssi > b->smoothRssi; });
+    if (ours != nullptr) list.insert(list.begin(), ours);
+
+    const size_t count = std::min(list.size(), out.size());
+    for (size_t i = 0; i < count; ++i) {
+        const Known& k = *list[i];
+        Nearby& n = out[i];
+        n.id = k.id;
+        n.verdict = k.verdict;
+        n.rssi = static_cast<int>(std::lround(k.smoothRssi));
+        n.lastSeenMs = k.lastSeenMs;
+        n.brand[k.brand.copy(n.brand, sizeof(n.brand) - 1)] = '\0';
+    }
+    return count;
 }
 
 void SignalStats::add(int rssi) {

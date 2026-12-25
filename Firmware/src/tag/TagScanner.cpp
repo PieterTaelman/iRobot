@@ -156,12 +156,13 @@ void TagScanner::checkOneTag() {
     if (!tracker_.nextToCheck(millis(), address)) return;
     // The radio cannot scan and connect at the same time. run() starts the scan again.
     NimBLEDevice::getScan()->stop();
-    const tag::CheckResult result = readBrand(address);
+    std::string brand;
+    const tag::CheckResult result = readBrand(address, brand);
     // An attempt that was cut off by a pause says nothing about the tag.
     if (result == tag::CheckResult::Failed && !active()) return;
     const uint32_t now = millis();
     const uint32_t before = tracker_.recognised();
-    tracker_.checked(address, result, now);
+    tracker_.checked(address, result, now, brand);
     if (tracker_.recognised() != before) {
         work_.newAddressMs = now;
         Serial.printf("[tag] recognised, address %lu\r\n", static_cast<unsigned long>(tracker_.recognised()));
@@ -169,7 +170,7 @@ void TagScanner::checkOneTag() {
     if (result == tag::CheckResult::Failed) ++work_.failedChecks;
 }
 
-tag::CheckResult TagScanner::readBrand(uint64_t address) {
+tag::CheckResult TagScanner::readBrand(uint64_t address, std::string& text) {
     NimBLEClient* client = NimBLEDevice::createClient(NimBLEAddress(address, BLE_ADDR_RANDOM));
     if (client == nullptr) return tag::CheckResult::Failed;
     client->setConnectTimeout(kConnectTimeoutMs);
@@ -190,7 +191,7 @@ tag::CheckResult TagScanner::readBrand(uint64_t address) {
         NimBLERemoteService* service = client->getService(tag::kInfoService);
         NimBLERemoteCharacteristic* brand =
             service != nullptr ? service->getCharacteristic(tag::kBrandCharacteristic) : nullptr;
-        const std::string text = brand != nullptr ? std::string(brand->readValue()) : std::string();
+        text = brand != nullptr ? std::string(brand->readValue()) : std::string();
         // An empty answer means that the tag hung up too early, so it is tried again later.
         if (!text.empty()) result = tag::isRebelBrand(text) ? tag::CheckResult::Ours : tag::CheckResult::Other;
     }
@@ -203,6 +204,7 @@ void TagScanner::publish() {
     work_.known = tracker_.known();
     work_.inside = tag::summarize(inside_);
     work_.outside = tag::summarize(outside_);
+    work_.nearbyCount = tracker_.nearby(millis(), work_.nearby);
     xSemaphoreTake(viewMutex_, portMAX_DELAY);
     view_ = work_;
     xSemaphoreGive(viewMutex_);

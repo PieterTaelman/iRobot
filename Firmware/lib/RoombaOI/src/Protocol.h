@@ -30,6 +30,7 @@ enum class InboundType {
     RunStart,
     RunStop,
     SleepSet,
+    TagScan,
 };
 
 struct InboundMessage {
@@ -41,6 +42,7 @@ struct InboundMessage {
     std::string mode;
     RecordKind recKind = RecordKind::None;
     bool eraseOn = false;
+    bool tagScanOn = false;
     std::string runId;
     std::vector<std::string> areaIds;
     bool cleaningMotors = true;
@@ -72,10 +74,26 @@ struct TelemetryMessage {
     SleepSettings sleep;
 };
 
+/// What the Bluetooth scan for the dog's tag hears, for the radar page in the app.
+struct TagScanMessage {
+    struct Device {
+        uint32_t id = 0;
+        std::string kind;  // "dog", "other" or "unknown"
+        std::string name;
+        int rssi = 0;
+        uint32_t ageMs = 0;
+    };
+    bool running = false;
+    bool paused = false;
+    std::string problem;
+    std::vector<Device> devices;
+};
+
 bool parseInbound(const std::string& json, InboundMessage& out, std::string& error);
 
 std::string encodeHello(const std::string& robotId, const std::string& apiKey, const std::string& fw, int mapVersion);
 std::string encodeTelemetry(const TelemetryMessage& t);
+std::string encodeTagScan(const TagScanMessage& t);
 std::string encodeRecPoints(size_t from, const std::vector<Point>& pts);
 std::string encodeRecClosed(RecordKind kind, const std::vector<Point>& poly);
 std::string encodeRunStatus(const std::string& runId, const std::string& state);

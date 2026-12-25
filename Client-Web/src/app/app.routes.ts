@@ -26,6 +26,10 @@ export const routes: Routes = [
     loadComponent: () => import('./features/runs/pages/clean-page').then((m) => m.CleanPage),
   },
   {
+    path: 'radar',
+    loadComponent: () => import('./features/radar/pages/radar-page').then((m) => m.RadarPage),
+  },
+  {
     path: 'history',
     loadComponent: () => import('./features/runs/pages/history-page').then((m) => m.HistoryPage),
   },

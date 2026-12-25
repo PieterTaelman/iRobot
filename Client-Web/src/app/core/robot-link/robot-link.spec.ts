@@ -3,7 +3,7 @@ import { HubConnectionState } from '@microsoft/signalr';
 import { Subject } from 'rxjs';
 import { RobotHub } from '../realtime/robot-hub';
 import { RobotLink } from './robot-link';
-import { RecordingClosedEvent, RecordingPointsEvent, normalizeGeoPoints } from './robot-link.models';
+import { RecordingClosedEvent, RecordingPointsEvent, RobotTagScanEvent, normalizeGeoPoints } from './robot-link.models';
 
 describe('normalizeGeoPoints', () => {
   it('accepts both object points and tuple points and filters invalid entries', () => {
@@ -33,11 +33,13 @@ describe('RobotLink', () => {
       robotTelemetry: new Subject(),
       recordingPoints: new Subject<RecordingPointsEvent>(),
       recordingClosed: new Subject<RecordingClosedEvent>(),
+      robotTagScan: new Subject<RobotTagScanEvent>(),
       sendDrive: vi.fn().mockResolvedValue(undefined),
       stopRobot: vi.fn().mockResolvedValue(undefined),
       seekDock: vi.fn().mockResolvedValue(undefined),
       sendMappingCommand: vi.fn().mockResolvedValue(undefined),
       setSleepSettings: vi.fn().mockResolvedValue(undefined),
+      setTagScan: vi.fn().mockResolvedValue(undefined),
     };
   }
 
@@ -71,6 +73,27 @@ describe('RobotLink', () => {
     await link.sendSleepSettings({ awakeMinutes: 60, minBatteryPercent: 40 });
 
     expect(mockHub.setSleepSettings).toHaveBeenCalledWith('bot-1', 60, 40);
+  });
+
+  it('passes on what the Bluetooth scan of the active robot hears', async () => {
+    const mockHub = createMockHub();
+
+    TestBed.configureTestingModule({
+      providers: [{ provide: RobotHub, useValue: mockHub }],
+    });
+
+    const link = TestBed.inject(RobotLink);
+    link.selectRobot('bot-1', null, null);
+    const received: RobotTagScanEvent[] = [];
+    link.tagScans.subscribe((ev) => received.push(ev));
+    const scan = { running: true, paused: false, problem: null, devices: [] };
+
+    mockHub.robotTagScan.next({ robotId: 'bot-2', scan });
+    mockHub.robotTagScan.next({ robotId: 'bot-1', scan });
+    expect(received).toEqual([{ robotId: 'bot-1', scan }]);
+
+    await link.sendTagScan(true);
+    expect(mockHub.setTagScan).toHaveBeenCalledWith('bot-1', true);
   });
 
   it('forwards recordingPoints and recordingClosed only for the active robot and awaits sendMapping', async () => {

@@ -114,6 +114,8 @@ public sealed class RunsAndGatewayTests
             })
             .Build();
         hub.On<JsonElement>("robotScreen", payload => screenReceived.TrySetResult(payload));
+        var tagsReceived = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        hub.On<JsonElement>("robotTagScan", payload => tagsReceived.TrySetResult(payload));
         await hub.StartAsync(ct);
         await SendJsonAsync(socket, new
         {
@@ -133,6 +135,21 @@ public sealed class RunsAndGatewayTests
         screenItems.GetArrayLength().ShouldBe(2);
         screenItems[0].GetProperty("radius").GetInt32().ShouldBe(8);
         screenItems[1].GetProperty("text").GetString().ShouldBe("STOP");
+
+        // What the Bluetooth scan hears reaches the web app the same way.
+        await SendJsonAsync(socket, new
+        {
+            t = "tag",
+            running = true,
+            paused = false,
+            devices = new[] { new { id = 4, kind = "dog", name = "Fresh 'n Rebel B.V.", rssi = -64, age = 1200 } },
+        }, ct);
+        var tagEvent = await tagsReceived.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        tagEvent.GetProperty("robotId").GetGuid().ShouldBe(robot.Id);
+        var scan = tagEvent.GetProperty("scan");
+        scan.GetProperty("running").GetBoolean().ShouldBeTrue();
+        scan.GetProperty("devices")[0].GetProperty("name").GetString().ShouldBe("Fresh 'n Rebel B.V.");
+        scan.GetProperty("devices")[0].GetProperty("ageMs").GetInt32().ShouldBe(1200);
 
         // Remote relay drive command reaches robot socket.
         var driveResp = await _client.PostAsJsonAsync(
@@ -154,6 +171,16 @@ public sealed class RunsAndGatewayTests
         sleepMsg.GetProperty("t").GetString().ShouldBe("sleep.set");
         sleepMsg.GetProperty("min").GetInt32().ShouldBe(60);
         sleepMsg.GetProperty("bat").GetInt32().ShouldBe(40);
+
+        // The app switches the Bluetooth scan on the robot.
+        var tagScanResp = await _client.PutAsJsonAsync(
+            $"/api/v1/robots/{robot.Id}/remote/tag-scan",
+            new TagScanRequest(true),
+            ct);
+        tagScanResp.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        var tagScanMsg = await ReceiveJsonAsync(socket, ct);
+        tagScanMsg.GetProperty("t").GetString().ShouldBe("tag.scan");
+        tagScanMsg.GetProperty("on").GetBoolean().ShouldBeTrue();
 
         // Start a cleaning run via REST.
         var startResp = await _client.PostAsJsonAsync(

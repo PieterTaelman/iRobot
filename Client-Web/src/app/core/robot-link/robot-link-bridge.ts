@@ -13,5 +13,6 @@ export const RobotLinkBridge = signalStore(
     telemetry$: link.telemetry.pipe(map((t) => robotLinkEvents.telemetryReceived(t))),
     recordedPoints$: link.recordedPoints.pipe(map((p) => robotLinkEvents.recordedPointsReceived(p))),
     recordingClosed$: link.recordingClosed.pipe(map((c) => robotLinkEvents.recordingClosed(c))),
+    tagScan$: link.tagScans.pipe(map((s) => robotLinkEvents.tagScanReceived(s))),
   })),
 );

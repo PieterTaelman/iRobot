@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnInit, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Dispatcher } from '@ngrx/signals/events';
@@ -19,7 +20,7 @@ import { runsPageEvents } from '../data-access/runs.events';
 @Component({
   selector: 'irb-clean-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, MapCanvas],
+  imports: [NgTemplateOutlet, RouterLink, MapCanvas],
   template: `
     <div
       class="flex h-[calc(100dvh-var(--irb-topbar-height)-var(--irb-tabbar-height)-env(safe-area-inset-bottom))] flex-col overflow-hidden"
@@ -41,6 +42,7 @@ import { runsPageEvents } from '../data-access/runs.events';
 
             <!-- Right-edge floating action buttons -->
             <div class="absolute right-3 bottom-4 z-10 flex flex-col gap-2">
+              <ng-container [ngTemplateOutlet]="radarLink" />
               <a
                 routerLink="/map"
                 aria-label="Open map editor"
@@ -170,6 +172,31 @@ import { runsPageEvents } from '../data-access/runs.events';
             </div>
           </div>
         }
+
+        @if (!mapsStore.selected()?.workAreas?.length) {
+          <div class="absolute right-3 bottom-4 z-10"><ng-container [ngTemplateOutlet]="radarLink" /></div>
+        }
+
+        <ng-template #radarLink>
+          <a
+            routerLink="/radar"
+            aria-label="Open radar"
+            class="irb-icon-btn h-12 w-12 rounded-2xl text-irb-text no-underline"
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              class="h-5 w-5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <circle cx="12" cy="12" r="9" />
+              <circle cx="12" cy="12" r="4.5" />
+              <path stroke-linecap="round" d="M12 12l6.4-6.4" />
+            </svg>
+          </a>
+        </ng-template>
 
         <!-- Bottom-left floating status badge -->
         <div

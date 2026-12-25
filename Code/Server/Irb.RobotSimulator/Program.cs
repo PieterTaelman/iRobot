@@ -162,6 +162,10 @@ static async Task ReceiveLoopAsync(
                 state.SetSleep(root.GetProperty("min").GetInt32(), root.GetProperty("bat").GetInt32());
                 break;
 
+            case "tag.scan":
+                state.TagScanOn = root.GetProperty("on").GetBoolean();
+                break;
+
             case "map.start":
                 state.ResetPoseForMapping();
                 break;
@@ -235,6 +239,7 @@ static async Task SimLoopAsync(
 {
     var lastTick = DateTimeOffset.UtcNow;
     var teleCounter = 0;
+    var tagCounter = 0;
 
     while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
     {
@@ -263,6 +268,12 @@ static async Task SimLoopAsync(
         {
             teleCounter = 0;
             await SendAsync(ws, state.BuildTelemetry(), jsonOpts, ct);
+        }
+
+        if (++tagCounter >= 20) // once per second
+        {
+            tagCounter = 0;
+            await SendAsync(ws, state.BuildTagScan(now), jsonOpts, ct);
         }
     }
 }
@@ -369,6 +380,27 @@ internal sealed class SimState
             _theta = 0;
             _activeRunId = null;
         }
+    }
+
+    public bool TagScanOn { get; set; }
+
+    /// <summary>The dog's tag walks from very close to far away and back in one minute.</summary>
+    public object BuildTagScan(DateTimeOffset now)
+    {
+        var rssi = (int)(-72 + (22 * Math.Sin(now.ToUnixTimeSeconds() % 60 * Math.PI / 30)));
+        return new
+        {
+            t = "tag",
+            running = TagScanOn,
+            paused = false,
+            devices = TagScanOn
+                ? new[]
+                {
+                    new { id = 1, kind = "dog", name = "Fresh 'n Rebel B.V.", rssi, age = 400 },
+                    new { id = 2, kind = "unknown", name = string.Empty, rssi = -88, age = 2100 },
+                }
+                : [],
+        };
     }
 
     public void SetSleep(int awakeMinutes, int minBatteryPercent)

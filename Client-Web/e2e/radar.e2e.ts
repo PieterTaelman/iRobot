@@ -1,0 +1,66 @@
+import { expect, test } from '@playwright/test';
+
+const robot = {
+  id: '0192b100-0000-7000-8000-000000000001',
+  name: 'Roomba 965',
+  firmwareVersion: '0.11.0',
+  lastSeenAt: null,
+  activeMapId: null,
+  directHost: 'irobot.local',
+  maxDriveSpeedMmPerSec: 250,
+  maxRecordSpeedMmPerSec: 150,
+  createdAt: '2026-12-20T08:00:00Z',
+  createdBy: 'seed',
+  modifiedAt: null,
+  modifiedBy: null,
+  rowVersion: 'AAAAAAAAB9E=',
+};
+
+test('starts the Bluetooth scan and shows what the robot detects', async ({ page }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem('irb.settings.v1', JSON.stringify({ preferDirectConnection: true })),
+  );
+  await page.route('**/api/v1/**', (route) =>
+    route.fulfill({ json: { items: [], totalCount: 0, page: 1, pageSize: 25 } }),
+  );
+  await page.route('**/api/v1/robots**', (route) =>
+    route.fulfill({ json: { items: [robot], totalCount: 1, page: 1, pageSize: 25 } }),
+  );
+  await page.routeWebSocket('ws://irobot.local/ws', (ws) => {
+    let running = false;
+    const report = () =>
+      ws.send(
+        JSON.stringify({
+          t: 'tag',
+          running,
+          paused: false,
+          devices: running
+            ? [
+                { id: 1, kind: 'dog', name: "Fresh 'n Rebel B.V.", rssi: -64, age: 1200 },
+                { id: 2, kind: 'unknown', name: '', rssi: -88, age: 3000 },
+              ]
+            : [],
+        }),
+      );
+    ws.onMessage((data) => {
+      const message = JSON.parse(String(data)) as { t: string; on?: boolean };
+      if (message.t === 'tag.scan') running = message.on === true;
+      report();
+    });
+    setInterval(report, 1000);
+  });
+
+  await page.goto('/clean');
+  await page.getByRole('link', { name: 'Open radar' }).click();
+  await expect(page.getByText('Bluetooth is off')).toBeVisible();
+  await page.getByRole('button', { name: 'Start scanning' }).click();
+
+  await expect(page.getByRole('img', { name: /^Close\. Fresh 'n Rebel B\.V\./ })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Detected' }).getByRole('listitem')).toHaveCount(2);
+
+  // The turning beam must not make the page wider than the phone.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+
+  await page.getByRole('button', { name: 'Stop scanning' }).click();
+  await expect(page.getByText('Bluetooth is off')).toBeVisible();
+});

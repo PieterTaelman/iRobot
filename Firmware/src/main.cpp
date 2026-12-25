@@ -45,12 +45,13 @@
 
 namespace {
 
-constexpr const char* kFirmwareVersion = "0.10.1";
+constexpr const char* kFirmwareVersion = "0.11.0";
 constexpr uint32_t kStreamWatchdogMs = 3000;
 constexpr uint32_t kSensorTimeoutMs = 300;
 constexpr uint32_t kManualDeadmanMs = 300;
 constexpr uint32_t kManualEndMs = 10000;  // without drive commands, remote control is over
 constexpr uint32_t kTelemetryIntervalMs = 100;  // 10 Hz
+constexpr uint32_t kTagIntervalMs = 1000;
 constexpr uint32_t kTrialWifiMs = 30000;    // a new version must stay on the Wi-Fi this long
 constexpr uint32_t kTrialLimitMs = 180000;  // or the previous version comes back
 
@@ -108,6 +109,7 @@ uint32_t g_lastManualCmdMs = 0;
 uint32_t g_lastDriveSendMs = 0;
 uint32_t g_lastImuMs = 0;
 uint32_t g_lastTeleMs = 0;
+uint32_t g_lastTagMs = 0;
 std::string g_activeRunId;
 std::vector<Point> g_runTrail;
 double g_runDistanceMm = 0.0;
@@ -389,6 +391,13 @@ void setHomeHere() {
     g_ui.beepOk();
 }
 
+bool startTagScan() {
+    // The open setup network and the update both need the radio and the memory for themselves.
+    if (updating() || g_wifi.isApMode()) return false;
+    g_tag.start();
+    return true;
+}
+
 void handleUiAction(touchui::Action action) {
     if (action == touchui::Action::None) return;
 
@@ -406,14 +415,11 @@ void handleUiAction(touchui::Action action) {
     }
 
     if (action == touchui::Action::TagToggle) {
-        // The open setup network and the update both need the radio and the memory for themselves.
         if (g_tag.running()) {
             g_tag.stop();
-        } else if (updating() || g_wifi.isApMode()) {
+        } else if (!startTagScan()) {
             g_ui.beepError();
             return;
-        } else {
-            g_tag.start();
         }
         g_ui.beepClick();
         return;
@@ -623,9 +629,38 @@ void handleInboundMessage(const std::string& json) {
             setStatus(g_store.saveSleepSettings(msg.sleep) ? "Sleep settings saved" : "Sleep settings not saved");
             break;
 
+        case proto::InboundType::TagScan:
+            // A scan that already runs goes on: starting again would clear the numbers on the Tag tab.
+            if (!msg.tagScanOn) {
+                g_tag.stop();
+            } else if (!g_tag.running() && !startTagScan()) {
+                enqueueOutbound(proto::encodeError("Bluetooth is not available during an update"));
+            }
+            g_lastTagMs = millis() - kTagIntervalMs;  // answer at once
+            break;
+
         default:
             break;
     }
+}
+
+// Also sent while Bluetooth is off, so the app can tell "off" from firmware that does not know this message.
+void publishTagScan(uint32_t now) {
+    const tag::View view = g_tag.view();
+    proto::TagScanMessage t;
+    t.running = view.running;
+    t.paused = view.paused;
+    if (view.problem) t.problem = view.problem;
+    for (size_t i = 0; view.running && i < view.nearbyCount; ++i) {
+        const tag::Nearby& n = view.nearby[i];
+        const char* kind = n.verdict == tag::Verdict::Ours    ? "dog"
+                           : n.verdict == tag::Verdict::Other ? "other"
+                                                              : "unknown";
+        // The Bluetooth task can hear a tag just after `now` was read.
+        const uint32_t age = std::max<int32_t>(0, static_cast<int32_t>(now - n.lastSeenMs));
+        t.devices.push_back({n.id, kind, n.brand, n.rssi, age});
+    }
+    enqueueOutbound(proto::encodeTagScan(t));
 }
 
 void publishTelemetry() {
@@ -873,6 +908,10 @@ void loop() {
     if (now - g_lastTeleMs >= kTelemetryIntervalMs) {
         g_lastTeleMs = now;
         publishTelemetry();
+    }
+    if (now - g_lastTagMs >= kTagIntervalMs) {
+        g_lastTagMs = now;
+        publishTagScan(now);
     }
 
     // 6. FPS + screen render.

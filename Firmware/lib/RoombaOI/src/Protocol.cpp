@@ -73,6 +73,9 @@ bool parseInbound(const std::string& json, InboundMessage& out, std::string& err
         }
         out.type = InboundType::SleepSet;
         out.sleep = SleepSettings::limited(doc["min"].as<int>(), doc["bat"].as<int>());
+    } else if (t == "tag.scan") {
+        out.type = InboundType::TagScan;
+        out.tagScanOn = doc["on"] | false;
     } else {
         out.type = InboundType::Unknown;
     }
@@ -116,6 +119,21 @@ std::string encodeTelemetry(const TelemetryMessage& t) {
     }
     out += "}";
     return out;
+}
+
+std::string encodeTagScan(const TagScanMessage& t) {
+    std::string out = std::string("{\"t\":\"tag\",\"running\":") + (t.running ? "true" : "false") +
+                      ",\"paused\":" + (t.paused ? "true" : "false");
+    if (!t.problem.empty()) out += ",\"problem\":" + jsonEscape(t.problem);
+    out += ",\"devices\":[";
+    for (size_t i = 0; i < t.devices.size(); ++i) {
+        const TagScanMessage::Device& d = t.devices[i];
+        if (i > 0) out += ",";
+        out += "{\"id\":" + std::to_string(d.id) + ",\"kind\":" + jsonEscape(d.kind) +
+               ",\"name\":" + jsonEscape(d.name) + ",\"rssi\":" + std::to_string(d.rssi) +
+               ",\"age\":" + std::to_string(d.ageMs) + "}";
+    }
+    return out + "]}";
 }
 
 std::string encodeRecPoints(size_t from, const std::vector<Point>& pts) {

@@ -151,6 +151,30 @@ export interface RobotScreenEvent {
   screen: RobotScreen;
 }
 
+/** A Bluetooth tag the robot hears. The strength gives a rough distance and never a direction. */
+export interface DetectedTag {
+  /** Stays the same until the tag changes its Bluetooth address. */
+  id: number;
+  /** `unknown` as long as the tag did not tell its brand. */
+  kind: 'dog' | 'other' | 'unknown';
+  name: string;
+  rssi: number;
+  ageMs: number;
+}
+
+export interface TagScan {
+  running: boolean;
+  /** Bluetooth is silent while the robot moves or works. */
+  paused: boolean;
+  problem: string | null;
+  devices: DetectedTag[];
+}
+
+export interface RobotTagScanEvent {
+  robotId: string;
+  scan: TagScan;
+}
+
 export interface RobotStatus {
   robotId: string;
   connected: boolean;

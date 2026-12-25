@@ -190,6 +190,25 @@ void test_protocol_sleep_settings() {
     TEST_ASSERT_FALSE(proto::parseInbound("{\"t\":\"sleep.set\",\"min\":60}", msg, err));
 }
 
+void test_protocol_tag_scan() {
+    proto::InboundMessage msg;
+    std::string err;
+    TEST_ASSERT_TRUE(proto::parseInbound("{\"t\":\"tag.scan\",\"on\":true}", msg, err));
+    TEST_ASSERT_TRUE(msg.type == proto::InboundType::TagScan);
+    TEST_ASSERT_TRUE(msg.tagScanOn);
+
+    proto::TagScanMessage scan;
+    TEST_ASSERT_EQUAL_STRING("{\"t\":\"tag\",\"running\":false,\"paused\":false,\"devices\":[]}",
+                             proto::encodeTagScan(scan).c_str());
+    scan.running = true;
+    scan.devices = {{4, "dog", "Fresh 'n Rebel B.V.", -64, 1200}, {5, "unknown", "", -80, 0}};
+    TEST_ASSERT_EQUAL_STRING(
+        "{\"t\":\"tag\",\"running\":true,\"paused\":false,\"devices\":["
+        "{\"id\":4,\"kind\":\"dog\",\"name\":\"Fresh 'n Rebel B.V.\",\"rssi\":-64,\"age\":1200},"
+        "{\"id\":5,\"kind\":\"unknown\",\"name\":\"\",\"rssi\":-80,\"age\":0}]}",
+        proto::encodeTagScan(scan).c_str());
+}
+
 void test_odometry_gyro_fusion() {
     Odometry o;
     o.reset();
@@ -208,6 +227,7 @@ int main() {
     RUN_TEST(test_planner_large_map_switches_to_100mm_cells);
     RUN_TEST(test_protocol_and_map_sync_roundtrip);
     RUN_TEST(test_protocol_sleep_settings);
+    RUN_TEST(test_protocol_tag_scan);
     RUN_TEST(test_odometry_gyro_fusion);
     return UNITY_END();
 }
