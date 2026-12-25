@@ -15,17 +15,47 @@
   <irb-radar-view
     class="mt-2"
     [rings]="zones"
-    [lit]="dogInRange()?.zone ?? null"
-    [litName]="dogInRange()?.name ?? ''"
+    [lit]="inRange()?.zone ?? null"
+    [litName]="inRange()?.name ?? ''"
     [sweeping]="listening()"
     [label]="radarLabel()"
   />
 </div>
 
 <div class="mx-auto flex max-w-[720px] flex-col gap-3 px-3 pt-2 pb-4">
-  <section class="irb-card flex flex-col gap-3" aria-label="Dog's tag">
+  <section class="irb-card flex flex-col gap-3" aria-label="Tracked tag">
+    @if (favourite(); as locked) {
+      <div class="flex items-center justify-between gap-2">
+        <span class="irb-chip is-accent min-w-0"
+          ><span class="truncate">Tracking {{ locked.name }}</span></span
+        >
+        @if (trend(); as current) {
+          <span class="irb-chip shrink-0" [class.is-ok]="current.kind === 'closer'">
+            @if (current.kind !== 'steady') {
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                class="h-3.5 w-3.5"
+                [class.rotate-180]="current.kind === 'closer'"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.5"
+              >
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 19V5M6 11l6-6 6 6" />
+              </svg>
+            }
+            {{ current.text }}
+          </span>
+        }
+      </div>
+    }
     <div>
-      <div class="font-display text-3xl leading-tight font-bold text-irb-text">{{ headline().title }}</div>
+      <div class="font-display text-3xl leading-tight font-bold text-irb-text">
+        {{ headline().title }}
+        @if (distance(); as meters) {
+          <span class="text-lg font-semibold text-irb-muted">{{ meters }}</span>
+        }
+      </div>
       <div class="text-sm text-irb-muted">{{ headline().detail }}</div>
     </div>
 
@@ -33,8 +63,25 @@
       <p class="m-0 rounded-xl bg-irb-accent-soft px-3 py-2 text-sm text-irb-text">
         This does not mean the dog is outside. The tag may be blocked or its battery empty.
       </p>
-    } @else if (dogInRange()) {
+    } @else if (inRange()) {
       <p class="m-0 text-xs text-irb-muted">Rough distance from the signal strength. The direction is unknown.</p>
+    }
+
+    @if (favourite(); as locked) {
+      @if (calibration() !== null) {
+        <div class="flex items-center gap-3 rounded-xl bg-irb-subtle py-2 pr-2 pl-3">
+          <p class="m-0 flex-1 text-xs text-irb-text">
+            {{
+              locked.rssiAtOneMeter === null
+                ? 'To see meters, hold the tag 1 meter from the robot for 10 seconds.'
+                : 'Meters look wrong? Hold the tag 1 meter from the robot and set it again.'
+            }}
+          </p>
+          <button type="button" class="irb-icon-btn px-4 text-sm font-semibold" (click)="calibrate()">
+            This is 1 m
+          </button>
+        </div>
+      }
     }
 
     @if (scan(); as current) {
@@ -49,15 +96,29 @@
     }
   </section>
 
-  @if (scan()?.running) {
+  @if (favourite() && detected().length === 0) {
+    <button type="button" class="irb-btn-charcoal" (click)="releaseFavourite()">Stop tracking this tag</button>
+  }
+
+  @if (scanning() || detected().length > 0) {
     <section class="irb-card" aria-label="Detected">
-      <h2 class="m-0 mb-1 text-sm font-bold text-irb-text">Detected</h2>
+      <h2 class="m-0 text-sm font-bold text-irb-text">{{ scanning() ? 'Detected' : 'Detected in the last scan' }}</h2>
+      @if (!scanning()) {
+        <p class="m-0 text-xs text-irb-muted">Not live. The tags may have moved since then.</p>
+      }
+      @if (!favourite() && detected().length > 0) {
+        <p class="m-0 text-xs text-irb-muted">Tap a star to lock a tag. The radar then follows only that one.</p>
+      }
       <ul class="m-0 list-none p-0">
         @for (tag of detected(); track tag.id) {
           <li class="flex items-center gap-3 border-0 border-t border-solid border-irb-border py-2.5 first:border-t-0">
             <span
               class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
-              [class]="tag.isDog ? 'bg-irb-accent-soft text-irb-accent' : 'bg-irb-subtle text-irb-muted'"
+              [class]="
+                tag.isFavourite || (tag.isDog && !favourite())
+                  ? 'bg-irb-accent-soft text-irb-accent'
+                  : 'bg-irb-subtle text-irb-muted'
+              "
             >
               <svg
                 aria-hidden="true"
@@ -75,9 +136,37 @@
               <div class="text-xs text-irb-muted">{{ tag.hint }}</div>
             </div>
             <div class="shrink-0 text-right">
-              <div class="text-sm font-semibold text-irb-text">{{ tag.heard ? zones[tag.zone] : 'No signal' }}</div>
+              <div class="text-sm font-semibold text-irb-text">
+                {{ tag.heard || !scanning() ? zones[tag.zone] : 'No signal' }}
+              </div>
               <div class="text-xs text-irb-muted tabular-nums">{{ tag.rssi }} dBm · {{ tag.age }}</div>
             </div>
+            @if (tag.canLock) {
+              <button
+                type="button"
+                class="irb-touch -mr-2 flex cursor-pointer items-center justify-center border-0 bg-transparent"
+                [class]="tag.isFavourite ? 'text-irb-accent' : 'text-irb-muted'"
+                [attr.aria-pressed]="tag.isFavourite"
+                [attr.aria-label]="'Lock ' + tag.name + ' as favourite'"
+                (click)="toggleFavourite(tag)"
+              >
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  class="h-6 w-6"
+                  [attr.fill]="tag.isFavourite ? 'currentColor' : 'none'"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <path
+                    stroke-linejoin="round"
+                    d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9L12 3z"
+                  />
+                </svg>
+              </button>
+            } @else {
+              <span class="-mr-2 w-12 shrink-0"></span>
+            }
           </li>
         } @empty {
           <li class="py-2 text-sm text-irb-muted">Nothing heard yet.</li>

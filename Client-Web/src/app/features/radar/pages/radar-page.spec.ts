@@ -28,10 +28,7 @@ describe('RadarPage', () => {
     fixture.detectChanges();
   }
 
-  beforeEach(() => {
-    vi.useFakeTimers();
-    sendTagScan.mockReset().mockResolvedValue(undefined);
-    add.mockReset();
+  function setup(): void {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
@@ -42,6 +39,14 @@ describe('RadarPage', () => {
     });
     fixture = TestBed.createComponent(RadarPage);
     fixture.detectChanges();
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.useFakeTimers();
+    sendTagScan.mockReset().mockResolvedValue(undefined);
+    add.mockReset();
+    setup();
   });
 
   afterEach(() => vi.useRealTimers());
@@ -83,6 +88,83 @@ describe('RadarPage', () => {
     fixture.detectChanges();
     expect(litRings()).toBe(0);
     expect(root().textContent).toContain('No radar data');
+  });
+
+  it('keeps the detected tags after the scan stops, without lighting a ring', () => {
+    receive({ devices: [dog] });
+    receive({ running: false });
+    vi.advanceTimersByTime(120_000);
+    receive({ running: false });
+
+    expect(litRings()).toBe(0);
+    expect(root().textContent).toContain('Bluetooth is off');
+    const list = root().querySelector('[aria-label=Detected]')?.textContent;
+    expect(list).toContain('Detected in the last scan');
+    expect(list).toContain("Fresh 'n Rebel B.V.");
+    expect(list).toContain('Close');
+    expect(list).toContain('2 min ago');
+  });
+
+  it('shows the last scan again after the app was closed, only for the same robot', () => {
+    const saved = (robotId: string) => JSON.stringify({ robotId, devices: [dog], receivedAt: Date.now() });
+    const reopen = () => {
+      TestBed.resetTestingModule();
+      setup();
+      return root().textContent;
+    };
+
+    localStorage.setItem('irb.radar.lastResult', saved('bot-1'));
+    expect(reopen()).toContain('Detected in the last scan');
+    localStorage.setItem('irb.radar.lastResult', saved('bot-2'));
+    expect(reopen()).not.toContain('Detected');
+    localStorage.setItem('irb.radar.lastResult', 'broken');
+    expect(reopen()).not.toContain('Detected');
+  });
+
+  it('starts the list again with a new scan', () => {
+    receive({ devices: [dog] });
+    receive({ running: false });
+    receive({ devices: [] });
+    expect(root().textContent).toContain('Nothing heard yet');
+  });
+
+  it('follows a locked tag, tells its movement and gives meters after calibration', () => {
+    const chipolo: DetectedTag = { id: 7, kind: 'other', name: 'Chipolo', rssi: -80, ageMs: 100 };
+    const button = (label: string) =>
+      Array.from(root().querySelectorAll('button')).find(
+        (b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === label,
+      );
+    const walk = (...levels: number[]) => {
+      for (const rssi of levels) {
+        vi.advanceTimersByTime(2000);
+        receive({ devices: [dog, { ...chipolo, rssi }] });
+      }
+    };
+    receive({ devices: [dog, chipolo] });
+    button('Lock Chipolo as favourite')?.click();
+
+    walk(-80, -80, -80, -80, -68, -62, -60, -60);
+    expect(root().querySelector('[role=img]')?.getAttribute('aria-label')).toContain('Very close. Chipolo');
+    expect(root().textContent).toContain('Getting closer');
+    expect(root().querySelector('li')?.textContent).toContain('Chipolo');
+    expect(root().textContent).not.toContain('within');
+
+    button('This is 1 m')?.click();
+    walk(-80, -80, -80);
+    expect(root().textContent).toMatch(/about \d+ to \d+ m/);
+    expect(root().textContent).toContain('Moving away');
+
+    // The dog's tag is still there, but it is not the locked one.
+    receive({ devices: [dog] });
+    vi.advanceTimersByTime(35_000);
+    receive({ devices: [dog] });
+    expect(litRings()).toBe(0);
+    expect(root().textContent).toContain('No signal');
+  });
+
+  it('cannot lock a tag without a name', () => {
+    receive({ devices: [{ id: 2, kind: 'unknown', name: '', rssi: -90, ageMs: 2000 }] });
+    expect(root().querySelector('[aria-pressed]')).toBeNull();
   });
 
   it('ignores another robot', () => {
