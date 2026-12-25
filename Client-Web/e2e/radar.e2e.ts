@@ -63,4 +63,8 @@ test('starts the Bluetooth scan and shows what the robot detects', async ({ page
 
   await page.getByRole('button', { name: 'Stop scanning' }).click();
   await expect(page.getByText('Bluetooth is off')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Detected' }).getByRole('listitem')).toHaveCount(2);
+
+  await page.reload();
+  await expect(page.getByText('Detected in the last scan')).toBeVisible();
 });

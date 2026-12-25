@@ -19,6 +19,8 @@ describe('describeAge', () => {
     [300, 'now'],
     [12_000, '12 s ago'],
     [250_000, '4 min ago'],
+    [2 * 3_600_000, '2 h ago'],
+    [49 * 3_600_000, '2 d ago'],
   ])('writes %i ms as "%s"', (ageMs, text) => {
     expect(describeAge(ageMs)).toBe(text);
   });

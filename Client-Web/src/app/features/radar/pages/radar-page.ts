@@ -47,9 +47,18 @@ export class RadarPage {
 
   protected readonly listening = computed(() => this.scan()?.running === true && !this.scan()?.paused);
 
-  protected readonly detected = computed(() =>
-    (this.scan()?.devices ?? []).map((tag) => {
-      const ageMs = tag.ageMs + this.now() - this.store.receivedAt();
+  protected readonly scanning = computed(() => this.scan()?.running === true);
+
+  /** The list of the running scan, or else what the last scan of this robot found. */
+  protected readonly detected = computed(() => {
+    const last = this.store.lastResult();
+    const result = this.scanning()
+      ? { devices: this.scan()?.devices ?? [], receivedAt: this.store.receivedAt() }
+      : last?.robotId === this.session.activeRobot()?.id
+        ? last
+        : null;
+    return (result?.devices ?? []).map((tag) => {
+      const ageMs = tag.ageMs + this.now() - (result?.receivedAt ?? 0);
       return {
         id: tag.id,
         isDog: tag.kind === 'dog',
@@ -60,8 +69,8 @@ export class RadarPage {
         heard: ageMs < SIGNAL_LOST_MS,
         age: describeAge(ageMs),
       };
-    }),
-  );
+    });
+  });
 
   private readonly dog = computed(() => this.detected().find((tag) => tag.isDog) ?? null);
   protected readonly dogInRange = computed(() => {

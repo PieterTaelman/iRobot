@@ -12,5 +12,9 @@ export function tagZone(rssi: number): number {
 export function describeAge(ageMs: number): string {
   const seconds = Math.round(ageMs / 1000);
   if (seconds < 2) return 'now';
-  return seconds < 60 ? `${seconds} s ago` : `${Math.floor(seconds / 60)} min ago`;
+  if (seconds < 60) return `${seconds} s ago`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? `${hours} h ago` : `${Math.floor(hours / 24)} d ago`;
 }

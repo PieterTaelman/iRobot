@@ -49,9 +49,12 @@
     }
   </section>
 
-  @if (scan()?.running) {
+  @if (scanning() || detected().length > 0) {
     <section class="irb-card" aria-label="Detected">
-      <h2 class="m-0 mb-1 text-sm font-bold text-irb-text">Detected</h2>
+      <h2 class="m-0 text-sm font-bold text-irb-text">{{ scanning() ? 'Detected' : 'Detected in the last scan' }}</h2>
+      @if (!scanning()) {
+        <p class="m-0 text-xs text-irb-muted">Not live. The tags may have moved since then.</p>
+      }
       <ul class="m-0 list-none p-0">
         @for (tag of detected(); track tag.id) {
           <li class="flex items-center gap-3 border-0 border-t border-solid border-irb-border py-2.5 first:border-t-0">
@@ -75,7 +78,9 @@
               <div class="text-xs text-irb-muted">{{ tag.hint }}</div>
             </div>
             <div class="shrink-0 text-right">
-              <div class="text-sm font-semibold text-irb-text">{{ tag.heard ? zones[tag.zone] : 'No signal' }}</div>
+              <div class="text-sm font-semibold text-irb-text">
+                {{ tag.heard || !scanning() ? zones[tag.zone] : 'No signal' }}
+              </div>
               <div class="text-xs text-irb-muted tabular-nums">{{ tag.rssi }} dBm · {{ tag.age }}</div>
             </div>
           </li>

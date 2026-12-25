@@ -28,10 +28,7 @@ describe('RadarPage', () => {
     fixture.detectChanges();
   }
 
-  beforeEach(() => {
-    vi.useFakeTimers();
-    sendTagScan.mockReset().mockResolvedValue(undefined);
-    add.mockReset();
+  function setup(): void {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
@@ -42,6 +39,14 @@ describe('RadarPage', () => {
     });
     fixture = TestBed.createComponent(RadarPage);
     fixture.detectChanges();
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.useFakeTimers();
+    sendTagScan.mockReset().mockResolvedValue(undefined);
+    add.mockReset();
+    setup();
   });
 
   afterEach(() => vi.useRealTimers());
@@ -83,6 +88,44 @@ describe('RadarPage', () => {
     fixture.detectChanges();
     expect(litRings()).toBe(0);
     expect(root().textContent).toContain('No radar data');
+  });
+
+  it('keeps the detected tags after the scan stops, without lighting a ring', () => {
+    receive({ devices: [dog] });
+    receive({ running: false });
+    vi.advanceTimersByTime(120_000);
+    receive({ running: false });
+
+    expect(litRings()).toBe(0);
+    expect(root().textContent).toContain('Bluetooth is off');
+    const list = root().querySelector('[aria-label=Detected]')?.textContent;
+    expect(list).toContain('Detected in the last scan');
+    expect(list).toContain("Fresh 'n Rebel B.V.");
+    expect(list).toContain('Close');
+    expect(list).toContain('2 min ago');
+  });
+
+  it('shows the last scan again after the app was closed, only for the same robot', () => {
+    const saved = (robotId: string) => JSON.stringify({ robotId, devices: [dog], receivedAt: Date.now() });
+    const reopen = () => {
+      TestBed.resetTestingModule();
+      setup();
+      return root().textContent;
+    };
+
+    localStorage.setItem('irb.radar.lastResult', saved('bot-1'));
+    expect(reopen()).toContain('Detected in the last scan');
+    localStorage.setItem('irb.radar.lastResult', saved('bot-2'));
+    expect(reopen()).not.toContain('Detected');
+    localStorage.setItem('irb.radar.lastResult', 'broken');
+    expect(reopen()).not.toContain('Detected');
+  });
+
+  it('starts the list again with a new scan', () => {
+    receive({ devices: [dog] });
+    receive({ running: false });
+    receive({ devices: [] });
+    expect(root().textContent).toContain('Nothing heard yet');
   });
 
   it('ignores another robot', () => {
