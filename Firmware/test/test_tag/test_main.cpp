@@ -128,6 +128,60 @@ void test_signal_stats() {
     TEST_ASSERT_EQUAL(SignalStats::kStrongest, s.percentile(100));
 }
 
+void test_nearby_puts_our_tag_first_with_its_name() {
+    Tracker t;
+    std::array<Nearby, Tracker::kMaxNearby> list;
+    t.seen(1, -80, 1000);
+    t.checked(1, CheckResult::Ours, 1000, std::string("Fresh \xE2\x80\x99n Rebel B.V.\0\0", 24));
+    t.seen(2, -50, 1000);
+    t.checked(2, CheckResult::Other, 1000, "Chipolo");
+    t.seen(3, -40, 1000);
+    TEST_ASSERT_EQUAL(3, t.nearby(2000, list));
+    TEST_ASSERT_TRUE(list[0].verdict == Verdict::Ours);
+    TEST_ASSERT_EQUAL_STRING("Fresh 'n Rebel B.V.", list[0].brand);
+    TEST_ASSERT_TRUE(list[1].verdict == Verdict::Unknown);
+    TEST_ASSERT_EQUAL_STRING("", list[1].brand);
+    TEST_ASSERT_EQUAL_STRING("Chipolo", list[2].brand);
+}
+
+void test_nearby_shows_our_tag_once_and_forgets_silent_others() {
+    Tracker t;
+    std::array<Nearby, Tracker::kMaxNearby> list;
+    t.seen(1, -60, 1000);
+    t.checked(1, CheckResult::Ours, 1000, "Fresh");
+    t.seen(2, -60, 1000);
+    t.seen(3, -70, 5000);
+    t.checked(3, CheckResult::Ours, 5000, "Fresh");
+    // Much later the other tag is gone, but our tag still tells when it was last heard.
+    TEST_ASSERT_EQUAL(1, t.nearby(5000 + Tracker::kNearbyMs, list));
+    TEST_ASSERT_EQUAL(-70, list[0].rssi);
+    TEST_ASSERT_EQUAL(5000, list[0].lastSeenMs);
+}
+
+void test_nearby_never_overflows() {
+    Tracker t;
+    std::array<Nearby, Tracker::kMaxNearby> list;
+    for (int i = 0; i < 20; ++i) t.seen(100 + i, -90 + i, 1000);
+    t.seen(1, -100, 1000);
+    t.checked(1, CheckResult::Ours, 1000, std::string(60, 'x'));
+    TEST_ASSERT_EQUAL(Tracker::kMaxNearby, t.nearby(1000, list));
+    TEST_ASSERT_TRUE(list[0].verdict == Verdict::Ours);
+    TEST_ASSERT_EQUAL(sizeof(list[0].brand) - 1, std::string(list[0].brand).size());
+    TEST_ASSERT_EQUAL(-71, list[1].rssi);
+}
+
+void test_signal_is_smoothed_until_a_long_silence() {
+    Tracker t;
+    std::array<Nearby, Tracker::kMaxNearby> list;
+    t.seen(1, -60, 1000);
+    t.seen(1, -80, 2000);
+    t.nearby(2000, list);
+    TEST_ASSERT_EQUAL(-66, list[0].rssi);
+    t.seen(1, -90, 2001 + Tracker::kSmoothMs);
+    t.nearby(2001 + Tracker::kSmoothMs, list);
+    TEST_ASSERT_EQUAL(-90, list[0].rssi);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_find_my_frames);
@@ -140,5 +194,9 @@ int main() {
     RUN_TEST(test_weak_signal_is_not_asked);
     RUN_TEST(test_list_stays_small_and_drops_the_oldest);
     RUN_TEST(test_signal_stats);
+    RUN_TEST(test_nearby_puts_our_tag_first_with_its_name);
+    RUN_TEST(test_nearby_shows_our_tag_once_and_forgets_silent_others);
+    RUN_TEST(test_nearby_never_overflows);
+    RUN_TEST(test_signal_is_smoothed_until_a_long_silence);
     return UNITY_END();
 }

@@ -31,7 +31,7 @@ private:
     bool beginBluetooth();
     void readSightings();
     void checkOneTag();
-    tag::CheckResult readBrand(uint64_t address);
+    tag::CheckResult readBrand(uint64_t address, std::string& text);
     void publish();
     bool active() const { return wanted_ && !paused_; }
 

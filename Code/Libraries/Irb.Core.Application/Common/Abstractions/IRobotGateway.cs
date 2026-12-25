@@ -31,6 +31,8 @@ public interface IRobotGateway
         int minBatteryPercent,
         CancellationToken cancellationToken);
 
+    ValueTask SendTagScanAsync(Guid robotId, bool on, CancellationToken cancellationToken);
+
     ValueTask SyncMapAsync(Guid robotId, Map map, CancellationToken cancellationToken);
 
     ValueTask StartRunAsync(

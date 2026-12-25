@@ -2,6 +2,7 @@ using Irb.Core.Application.UseCases.Remote.Commands.SeekDock;
 using Irb.Core.Application.UseCases.Remote.Commands.SendDrive;
 using Irb.Core.Application.UseCases.Remote.Commands.SendMapping;
 using Irb.Core.Application.UseCases.Remote.Commands.SetSleepSettings;
+using Irb.Core.Application.UseCases.Remote.Commands.SetTagScan;
 using Irb.Core.Application.UseCases.Remote.Commands.StopRobot;
 using Mediator;
 using Microsoft.AspNetCore.SignalR;
@@ -23,6 +24,7 @@ public sealed class RobotHub(ISender sender) : Hub
     public const string RecordingClosedEvent = "recordingClosed";
     public const string RobotEventMessage = "robotEvent";
     public const string RobotScreenEvent = "robotScreen";
+    public const string RobotTagScanEvent = "robotTagScan";
 
     public Task SendDrive(Guid robotId, int left, int right, int seq) =>
         sender.Send(new SendDriveCommand(robotId, left, right, seq), Context.ConnectionAborted).AsTask();
@@ -40,4 +42,7 @@ public sealed class RobotHub(ISender sender) : Hub
         sender.Send(
             new SetSleepSettingsCommand(robotId, awakeMinutes, minBatteryPercent),
             Context.ConnectionAborted).AsTask();
+
+    public Task SetTagScan(Guid robotId, bool on) =>
+        sender.Send(new SetTagScanCommand(robotId, on), Context.ConnectionAborted).AsTask();
 }

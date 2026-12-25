@@ -3,6 +3,7 @@ using Irb.Core.Application.UseCases.Remote.Commands.SeekDock;
 using Irb.Core.Application.UseCases.Remote.Commands.SendDrive;
 using Irb.Core.Application.UseCases.Remote.Commands.SendMapping;
 using Irb.Core.Application.UseCases.Remote.Commands.SetSleepSettings;
+using Irb.Core.Application.UseCases.Remote.Commands.SetTagScan;
 using Irb.Core.Application.UseCases.Remote.Commands.StopRobot;
 using Irb.Core.Contracts.Remote;
 using Mediator;
@@ -58,6 +59,18 @@ public sealed class RemoteController(ISender sender) : ControllerBase
         await sender.Send(
             new SetSleepSettingsCommand(robotId, request.AwakeMinutes, request.MinBatteryPercent),
             cancellationToken);
+        return NoContent();
+    }
+
+    [HttpPut("tag-scan")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> TagScan(
+        Guid robotId,
+        [FromBody] TagScanRequest request,
+        CancellationToken cancellationToken)
+    {
+        await sender.Send(new SetTagScanCommand(robotId, request.On), cancellationToken);
         return NoContent();
     }
 

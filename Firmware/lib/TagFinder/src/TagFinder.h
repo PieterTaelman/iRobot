@@ -26,13 +26,30 @@ Frame findMyFrame(const uint8_t* data, size_t len);
 /// True for the brand text of the tag, "Fresh 'n Rebel B.V." with zero bytes behind it.
 bool isRebelBrand(const std::string& brand);
 
+/// The brand text without zero bytes and without characters that a small screen or JSON cannot show.
+std::string readableBrand(const std::string& brand);
+
 enum class Verdict : uint8_t { Unknown, Ours, Other };
 
 /// How reading the brand of one address ended.
 enum class CheckResult : uint8_t { Ours, Other, Failed };
 
+/// One tag that was heard, for the list in the app.
+struct Nearby {
+    uint32_t id = 0;  // stays the same until the tag changes its address
+    Verdict verdict = Verdict::Unknown;
+    char brand[24] = "";  // empty while the tag did not tell it
+    int rssi = 0;         // smoothed, because single measurements jump up and down
+    uint32_t lastSeenMs = 0;
+};
+
 class Tracker {
 public:
+    static constexpr size_t kMaxNearby = 6;
+    /// Other tags leave the list after this time. Our own tag stays, so the app can tell when it was last heard.
+    static constexpr uint32_t kNearbyMs = 30000;
+    /// After a longer silence the smoothing starts again, because the tag may have moved.
+    static constexpr uint32_t kSmoothMs = 10000;
     static constexpr size_t kMaxKnown = 48;
     /// Weak signals are not asked: connecting would fail often, and they are more likely a tag of the neighbours.
     static constexpr int kMinCheckRssi = -85;
@@ -49,7 +66,10 @@ public:
     bool nextToCheck(uint32_t nowMs, uint64_t& address) const;
 
     /// Call after every attempt to read a brand.
-    void checked(uint64_t address, CheckResult result, uint32_t nowMs);
+    void checked(uint64_t address, CheckResult result, uint32_t nowMs, const std::string& brand = {});
+
+    /// Fills the list with our own tag first and then the strongest others. Returns how many there are.
+    size_t nearby(uint32_t nowMs, std::array<Nearby, kMaxNearby>& out) const;
 
     /// How many different addresses turned out to be our tag. More than one means it was found again after a change.
     uint32_t recognised() const { return recognised_; }
@@ -64,6 +84,9 @@ private:
         uint8_t attempts;
         uint32_t lastSeenMs;
         uint32_t lastAttemptMs;
+        uint32_t id;
+        float smoothRssi;
+        std::string brand;
     };
 
     Known* find(uint64_t address);
@@ -72,6 +95,7 @@ private:
 
     std::vector<Known> known_;
     uint32_t recognised_ = 0;
+    uint32_t lastId_ = 0;
 };
 
 /// Counts how often each signal strength was measured in one place.
@@ -117,6 +141,8 @@ struct View {
     Place place = Place::None;
     PlaceView inside;
     PlaceView outside;
+    std::array<Nearby, Tracker::kMaxNearby> nearby;
+    size_t nearbyCount = 0;
 };
 
 PlaceView summarize(const SignalStats& stats);

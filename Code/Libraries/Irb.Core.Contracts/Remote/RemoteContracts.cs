@@ -4,6 +4,8 @@ public sealed record DriveCommandRequest(int Left, int Right, int Seq = 0);
 
 public sealed record MappingCommandRequest(string Command, string? Kind = null, bool? On = null);
 
+public sealed record TagScanRequest(bool On);
+
 /// <summary>How long the robot stays awake after its last use, and below which battery level it may sleep earlier.</summary>
 public sealed record RobotSleepSettingsDto(int AwakeMinutes, int MinBatteryPercent);
 
@@ -36,6 +38,14 @@ public sealed record RobotTelemetryDto(
     RobotLiveRecordingDto? Recording,
     DateTimeOffset Timestamp,
     RobotSleepSettingsDto? Sleep = null);
+
+/// <summary>
+/// A Bluetooth tag the robot hears. Kind is dog, other, or unknown while the tag did not tell its brand.
+/// The strength gives a rough distance and never a direction.
+/// </summary>
+public sealed record RobotTagDto(int Id, string Kind, string Name, int Rssi, int AgeMs);
+
+public sealed record RobotTagScanDto(bool Running, bool Paused, string? Problem, IReadOnlyList<RobotTagDto> Devices);
 
 /// <summary>One shape on the robot's own 320x240 display. Kind is fill, outline, center or left (the last two are text).</summary>
 public sealed record RobotScreenItemDto(

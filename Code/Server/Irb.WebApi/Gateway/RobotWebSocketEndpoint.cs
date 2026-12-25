@@ -24,6 +24,7 @@ public static class RobotWebSocketEndpoint
     public const string Path = "/ws/robot";
     private const int MaxMessageBytes = 128 * 1024;
     private const int MaxScreenItems = 100;
+    private const int MaxTags = 20;
 
     public static async Task HandleAsync(HttpContext context)
     {
@@ -284,6 +285,16 @@ public static class RobotWebSocketEndpoint
                 break;
             }
 
+            case "tag":
+            {
+                // The robot repeats this every second, so nothing is kept here.
+                await hubContext.Clients.All.SendAsync(
+                    RobotHub.RobotTagScanEvent,
+                    new { robotId, scan = ParseTagScan(root) },
+                    ct);
+                break;
+            }
+
             default:
                 logger.LogDebug("Ignoring unknown robot message type '{Type}' from {RobotId}.", type, robotId);
                 break;
@@ -350,6 +361,32 @@ public static class RobotWebSocketEndpoint
             rec,
             now,
             sleep);
+    }
+
+    private static RobotTagScanDto ParseTagScan(JsonElement root)
+    {
+        var devices = new List<RobotTagDto>();
+        if (root.TryGetProperty("devices", out var arr) && arr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in arr.EnumerateArray().Take(MaxTags))
+            {
+                if (item.ValueKind != JsonValueKind.Object || !TryGetString(item, "kind", out var kind))
+                {
+                    continue;
+                }
+
+                TryGetString(item, "name", out var name);
+                devices.Add(new RobotTagDto(
+                    GetInt(item, "id"),
+                    kind!,
+                    name ?? string.Empty,
+                    GetInt(item, "rssi"),
+                    GetInt(item, "age")));
+            }
+        }
+
+        TryGetString(root, "problem", out var problem);
+        return new RobotTagScanDto(GetBool(root, "running"), GetBool(root, "paused"), problem, devices);
     }
 
     private static RobotScreenDto ParseScreen(JsonElement root)
@@ -457,6 +494,9 @@ public static class RobotWebSocketEndpoint
 
     private static int GetInt(JsonElement el, string name) =>
         el.TryGetProperty(name, out var prop) && prop.TryGetInt32(out var val) ? val : 0;
+
+    private static bool GetBool(JsonElement el, string name) =>
+        el.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.True;
 
     private static double GetDouble(JsonElement el, string name) =>
         el.TryGetProperty(name, out var prop) && prop.TryGetDouble(out var val) ? val : 0;

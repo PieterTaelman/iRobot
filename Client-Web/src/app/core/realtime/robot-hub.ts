@@ -10,6 +10,7 @@ import {
   RobotConnectionEvent,
   RobotLogEvent,
   RobotScreenEvent,
+  RobotTagScanEvent,
   RobotTelemetryEvent,
   RunStatusChangedEvent,
   normalizeGeoPoints,
@@ -40,6 +41,7 @@ export class RobotHub {
   private readonly recordingClosed$ = new Subject<RecordingClosedEvent>();
   private readonly robotEvent$ = new Subject<RobotLogEvent>();
   private readonly robotScreen$ = new Subject<RobotScreenEvent>();
+  private readonly robotTagScan$ = new Subject<RobotTagScanEvent>();
   private connection?: HubConnection;
 
   readonly state = signal<HubConnectionState>(HubConnectionState.Disconnected);
@@ -52,6 +54,7 @@ export class RobotHub {
   readonly recordingClosed: Observable<RecordingClosedEvent> = this.recordingClosed$.asObservable();
   readonly robotEvent: Observable<RobotLogEvent> = this.robotEvent$.asObservable();
   readonly robotScreen: Observable<RobotScreenEvent> = this.robotScreen$.asObservable();
+  readonly robotTagScan: Observable<RobotTagScanEvent> = this.robotTagScan$.asObservable();
 
   constructor() {
     inject(DestroyRef).onDestroy(() => void this.connection?.stop());
@@ -91,6 +94,7 @@ export class RobotHub {
     );
     this.connection.on('robotEvent', (event: RobotLogEvent) => this.robotEvent$.next(event));
     this.connection.on('robotScreen', (event: RobotScreenEvent) => this.robotScreen$.next(event));
+    this.connection.on('robotTagScan', (event: RobotTagScanEvent) => this.robotTagScan$.next(event));
 
     this.connection.onreconnecting(() => this.state.set(HubConnectionState.Reconnecting));
     this.connection.onreconnected(() => this.state.set(HubConnectionState.Connected));
@@ -127,6 +131,13 @@ export class RobotHub {
       throw new Error('No connection to the server');
     }
     await this.connection.invoke('SetSleepSettings', robotId, awakeMinutes, minBatteryPercent);
+  }
+
+  async setTagScan(robotId: string, on: boolean): Promise<void> {
+    if (this.connection?.state !== HubConnectionState.Connected) {
+      throw new Error('No connection to the server');
+    }
+    await this.connection.invoke('SetTagScan', robotId, on);
   }
 
   async sendMappingCommand(

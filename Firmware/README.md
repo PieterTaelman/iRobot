@@ -71,6 +71,11 @@ reason and the free memory below it.
 
 No signal must never count as "outside": an empty battery looks the same.
 
+The radar page in the app (`/radar`) shows the same scan. It can start and stop it with the message `tag.scan`, without
+clearing the numbers of a measurement that already runs. The Core2 reports every second in a `tag` message whether the
+scan runs, and up to 6 tags: the dog's tag first, then the strongest others of the last 30 seconds, with their brand if
+they told it. The strength in this list is smoothed.
+
 ## Update over Wi-Fi
 
 `core2_wifi` sends the firmware to `irobot.local`. If your network does not know that name, change it in

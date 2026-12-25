@@ -6,7 +6,9 @@ import {
   LinkMode,
   RecordingClosedEvent,
   RecordingPointsEvent,
+  DetectedTag,
   RobotSleepSettings,
+  RobotTagScanEvent,
   RobotTelemetry,
   normalizeGeoPoints,
 } from './robot-link.models';
@@ -24,6 +26,7 @@ export class RobotLink {
   private readonly telemetry$ = new Subject<RobotTelemetry>();
   private readonly recordedPoints$ = new Subject<RecordingPointsEvent>();
   private readonly recordingClosed$ = new Subject<RecordingClosedEvent>();
+  private readonly tagScans$ = new Subject<RobotTagScanEvent>();
   private readonly modeChanged$ = new Subject<LinkMode>();
 
   private directSocket?: WebSocket;
@@ -38,6 +41,7 @@ export class RobotLink {
   readonly telemetry: Observable<RobotTelemetry> = this.telemetry$.asObservable();
   readonly recordedPoints: Observable<RecordingPointsEvent> = this.recordedPoints$.asObservable();
   readonly recordingClosed: Observable<RecordingClosedEvent> = this.recordingClosed$.asObservable();
+  readonly tagScans: Observable<RobotTagScanEvent> = this.tagScans$.asObservable();
   readonly modeChanges: Observable<LinkMode> = this.modeChanged$.asObservable();
 
   constructor() {
@@ -70,6 +74,13 @@ export class RobotLink {
         }
         if (!this.activeRobotId || ev.robotId === this.activeRobotId) {
           this.recordingClosed$.next(ev);
+        }
+      }),
+    );
+    this.subs.add(
+      this.hub.robotTagScan.subscribe((ev) => {
+        if (this.mode() !== 'direct' && ev.robotId === this.activeRobotId) {
+          this.tagScans$.next(ev);
         }
       }),
     );
@@ -203,6 +214,15 @@ export class RobotLink {
     await this.hub.setSleepSettings(this.activeRobotId, awakeMinutes, minBatteryPercent);
   }
 
+  /** Starts or stops the Bluetooth scan. The robot answers with a new tag scan. */
+  async sendTagScan(on: boolean): Promise<void> {
+    if (this.mode() === 'direct' && this.directSocket?.readyState === WebSocket.OPEN) {
+      this.directSocket.send(JSON.stringify({ t: 'tag.scan', on }));
+      return;
+    }
+    await this.hub.setTagScan(this.activeRobotId, on);
+  }
+
   private setMode(next: LinkMode): void {
     if (this.mode() !== next) {
       this.mode.set(next);
@@ -257,6 +277,25 @@ export class RobotLink {
             robotId: this.activeRobotId,
             kind: String(msg['kind'] ?? 'boundary'),
             poly: normalizeGeoPoints(msg['poly']),
+          });
+          break;
+        }
+        case 'tag': {
+          const devices = Array.isArray(msg['devices']) ? (msg['devices'] as Record<string, unknown>[]) : [];
+          this.tagScans$.next({
+            robotId: this.activeRobotId,
+            scan: {
+              running: msg['running'] === true,
+              paused: msg['paused'] === true,
+              problem: typeof msg['problem'] === 'string' ? msg['problem'] : null,
+              devices: devices.map((d) => ({
+                id: Number(d['id']),
+                kind: d['kind'] as DetectedTag['kind'],
+                name: String(d['name'] ?? ''),
+                rssi: Number(d['rssi']),
+                ageMs: Number(d['age']),
+              })),
+            },
           });
           break;
         }
