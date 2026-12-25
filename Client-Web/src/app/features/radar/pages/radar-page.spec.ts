@@ -128,6 +128,45 @@ describe('RadarPage', () => {
     expect(root().textContent).toContain('Nothing heard yet');
   });
 
+  it('follows a locked tag, tells its movement and gives meters after calibration', () => {
+    const chipolo: DetectedTag = { id: 7, kind: 'other', name: 'Chipolo', rssi: -80, ageMs: 100 };
+    const button = (label: string) =>
+      Array.from(root().querySelectorAll('button')).find(
+        (b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === label,
+      );
+    const walk = (...levels: number[]) => {
+      for (const rssi of levels) {
+        vi.advanceTimersByTime(2000);
+        receive({ devices: [dog, { ...chipolo, rssi }] });
+      }
+    };
+    receive({ devices: [dog, chipolo] });
+    button('Lock Chipolo as favourite')?.click();
+
+    walk(-80, -80, -80, -80, -68, -62, -60, -60);
+    expect(root().querySelector('[role=img]')?.getAttribute('aria-label')).toContain('Very close. Chipolo');
+    expect(root().textContent).toContain('Getting closer');
+    expect(root().querySelector('li')?.textContent).toContain('Chipolo');
+    expect(root().textContent).not.toContain('within');
+
+    button('This is 1 m')?.click();
+    walk(-80, -80, -80);
+    expect(root().textContent).toMatch(/about \d+ to \d+ m/);
+    expect(root().textContent).toContain('Moving away');
+
+    // The dog's tag is still there, but it is not the locked one.
+    receive({ devices: [dog] });
+    vi.advanceTimersByTime(35_000);
+    receive({ devices: [dog] });
+    expect(litRings()).toBe(0);
+    expect(root().textContent).toContain('No signal');
+  });
+
+  it('cannot lock a tag without a name', () => {
+    receive({ devices: [{ id: 2, kind: 'unknown', name: '', rssi: -90, ageMs: 2000 }] });
+    expect(root().querySelector('[aria-pressed]')).toBeNull();
+  });
+
   it('ignores another robot', () => {
     receive({ devices: [dog] }, 'bot-2');
     expect(litRings()).toBe(0);

@@ -7,14 +7,31 @@ import { ActiveRobotSession } from '../../../core/robot-link/active-robot-sessio
 import { RobotLink } from '../../../core/robot-link/robot-link';
 import { DetectedTag } from '../../../core/robot-link/robot-link.models';
 import { RadarView } from '../../../shared/radar-view/radar-view';
+import { FavouriteTagStore } from '../data-access/favourite-tag-store';
 import { RadarStore } from '../data-access/radar-store';
 import { radarPageEvents } from '../data-access/radar.events';
+import { TagTrend, calibrationLevel, describeDistance, tagTrend } from '../data-access/tag-tracking';
 import { TAG_ZONES, describeAge, tagZone } from '../data-access/tag-zone';
 
 /** The robot reports every second. After this silence the last report no longer counts. */
 const SILENT_MS = 5000;
 /** A tag sends every few seconds and the robot listens half of the time, so short gaps are normal. */
 const SIGNAL_LOST_MS = 30_000;
+
+const TREND_TEXTS: Record<TagTrend, string> = {
+  closer: 'Getting closer',
+  away: 'Moving away',
+  steady: 'Not moving much',
+};
+
+/** The tag that the rings show: the favourite, or the dog's tag as long as there is no favourite. */
+interface TrackedTag {
+  name: string;
+  rssi: number;
+  zone: number;
+  heard: boolean;
+  age: string;
+}
 
 interface Headline {
   title: string;
@@ -31,6 +48,7 @@ export class RadarPage {
   private readonly dispatcher = inject(Dispatcher);
   private readonly link = inject(RobotLink);
   private readonly session = inject(ActiveRobotSession);
+  private readonly favourites = inject(FavouriteTagStore);
   protected readonly store = inject(RadarStore);
 
   protected readonly zones = TAG_ZONES;
@@ -49,6 +67,10 @@ export class RadarPage {
 
   protected readonly scanning = computed(() => this.scan()?.running === true);
 
+  protected readonly favourite = computed(
+    () => this.favourites.favourites()[this.session.activeRobot()?.id ?? ''] ?? null,
+  );
+
   /** The list of the running scan, or else what the last scan of this robot found. */
   protected readonly detected = computed(() => {
     const last = this.store.lastResult();
@@ -57,10 +79,14 @@ export class RadarPage {
       : last?.robotId === this.session.activeRobot()?.id
         ? last
         : null;
-    return (result?.devices ?? []).map((tag) => {
+    const favourite = this.favourite()?.name;
+    const tags = (result?.devices ?? []).map((tag) => {
       const ageMs = tag.ageMs + this.now() - (result?.receivedAt ?? 0);
       return {
         id: tag.id,
+        // Without a name it could not be found again after its address changes.
+        canLock: tag.name !== '',
+        isFavourite: tag.name !== '' && tag.name === favourite,
         isDog: tag.kind === 'dog',
         name: tag.name || 'Unknown tag',
         hint: this.hint(tag),
@@ -70,28 +96,63 @@ export class RadarPage {
         age: describeAge(ageMs),
       };
     });
+    return [...tags.filter((tag) => tag.isFavourite), ...tags.filter((tag) => !tag.isFavourite)];
   });
 
-  private readonly dog = computed(() => this.detected().find((tag) => tag.isDog) ?? null);
-  protected readonly dogInRange = computed(() => {
-    const dog = this.dog();
-    return this.listening() && dog?.heard ? dog : null;
+  private readonly samples = computed(() =>
+    this.favourites.robotId() === this.session.activeRobot()?.id ? this.favourites.samples() : [],
+  );
+
+  private readonly tracked = computed<TrackedTag | null>(() => {
+    const favourite = this.favourite();
+    if (!favourite) return this.detected().find((tag) => tag.isDog) ?? null;
+    const last = this.samples().at(-1);
+    if (!last) return null;
+    const ageMs = this.now() - last.at;
+    return {
+      name: favourite.name,
+      rssi: last.rssi,
+      zone: tagZone(last.rssi),
+      heard: ageMs < SIGNAL_LOST_MS,
+      age: describeAge(ageMs),
+    };
   });
-  protected readonly noSignal = computed(() => this.listening() && !this.dogInRange());
+  protected readonly inRange = computed(() => {
+    const tag = this.tracked();
+    return this.listening() && tag?.heard ? tag : null;
+  });
+  protected readonly noSignal = computed(() => this.listening() && !this.inRange());
+
+  protected readonly trend = computed(() => {
+    const trend = this.inRange() && this.favourite() ? tagTrend(this.samples(), this.now()) : null;
+    return trend && { kind: trend, text: TREND_TEXTS[trend] };
+  });
+
+  protected readonly distance = computed(() => {
+    const tag = this.inRange();
+    const reference = this.favourite()?.rssiAtOneMeter ?? null;
+    return tag && reference !== null ? describeDistance(tag.rssi, reference) : null;
+  });
+
+  protected readonly calibration = computed(() =>
+    this.inRange() && this.favourite() ? calibrationLevel(this.samples(), this.now()) : null,
+  );
 
   protected readonly headline = computed<Headline>(() => {
     const scan = this.scan();
-    const dog = this.dog();
+    const tag = this.tracked();
+    const favourite = this.favourite();
     if (!scan) return this.silentHeadline();
     if (scan.problem) return { title: 'Bluetooth not started', detail: scan.problem };
-    if (!scan.running) return { title: 'Bluetooth is off', detail: "Tap Start to look for the dog's tag." };
+    if (!scan.running)
+      return { title: 'Bluetooth is off', detail: `Tap Start to look for ${favourite?.name ?? "the dog's tag"}.` };
     if (scan.paused) return { title: 'Paused', detail: 'Bluetooth waits while the robot moves or works.' };
-    if (dog?.heard) return { title: this.zones[dog.zone], detail: `${dog.name} · ${dog.rssi} dBm · ${dog.age}` };
+    if (tag?.heard) return { title: this.zones[tag.zone], detail: `${tag.name} · ${tag.rssi} dBm · ${tag.age}` };
     return {
       title: 'No signal',
-      detail: dog
-        ? `${dog.name} · last heard ${dog.age} · ${this.zones[dog.zone]}`
-        : "The dog's tag was not heard yet.",
+      detail: tag
+        ? `${tag.name} · last heard ${tag.age} · ${this.zones[tag.zone]}`
+        : `${favourite?.name ?? "The dog's tag"} was not heard yet.`,
     };
   });
 
@@ -99,6 +160,29 @@ export class RadarPage {
 
   protected switchScan(on: boolean): void {
     this.dispatcher.dispatch(radarPageEvents.scanSwitched(on));
+  }
+
+  protected toggleFavourite(tag: { id: number; name: string; isFavourite: boolean }): void {
+    const robotId = this.session.activeRobot()?.id;
+    if (!robotId) return;
+    this.dispatcher.dispatch(
+      tag.isFavourite
+        ? radarPageEvents.favouriteReleased(robotId)
+        : radarPageEvents.favouriteLocked({ robotId, name: tag.name, tagId: this.scanning() ? tag.id : null }),
+    );
+  }
+
+  protected releaseFavourite(): void {
+    const robotId = this.session.activeRobot()?.id;
+    if (robotId) this.dispatcher.dispatch(radarPageEvents.favouriteReleased(robotId));
+  }
+
+  protected calibrate(): void {
+    const robotId = this.session.activeRobot()?.id;
+    const rssiAtOneMeter = this.calibration();
+    if (robotId && rssiAtOneMeter !== null) {
+      this.dispatcher.dispatch(radarPageEvents.favouriteCalibrated({ robotId, rssiAtOneMeter }));
+    }
   }
 
   private silentHeadline(): Headline {
@@ -115,7 +199,7 @@ export class RadarPage {
       case 'other':
         return 'Another tag';
       default:
-        return 'Did not tell its brand';
+        return 'No name yet, so it cannot be locked';
     }
   }
 }

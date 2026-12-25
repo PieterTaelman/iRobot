@@ -1,0 +1,63 @@
+import { DetectedTag } from '../../../core/robot-link/robot-link.models';
+
+/** One measurement of the favourite tag. */
+export interface TagSample {
+  /** Clock time in ms at which the robot heard the tag. */
+  at: number;
+  rssi: number;
+}
+
+export type TagTrend = 'closer' | 'away' | 'steady';
+
+export const TRACK_MS = 120_000;
+const RECENT_MS = 6000;
+const COMPARE_MS = 20_000;
+/** Smaller changes also happen while the tag lies still. */
+const MOVED_DB = 6;
+/** How fast a signal fades indoors, times ten. Walls and the dog itself make it vary a lot. */
+const FADE = 25;
+/** The real distance is easily this many times smaller or larger than the calculated one. */
+const UNCERTAINTY = 1.6;
+
+const average = (samples: readonly TagSample[]): number =>
+  samples.reduce((sum, sample) => sum + sample.rssi, 0) / samples.length;
+
+/**
+ * Finds the favourite by its name, because the Bluetooth address of a tag changes all the time.
+ * Of two tags with the same name it stays with the one it followed, as long as that one is heard.
+ */
+export function findFavourite(
+  devices: readonly DetectedTag[],
+  name: string,
+  followedId: number | null,
+): DetectedTag | null {
+  const candidates = devices.filter((tag) => tag.name === name);
+  const followed = candidates.find((tag) => tag.id === followedId && tag.ageMs < COMPARE_MS);
+  return followed ?? candidates.sort((a, b) => a.ageMs - b.ageMs)[0] ?? null;
+}
+
+/** Compares the last seconds with the time just before. Null as long as there is too little to compare. */
+export function tagTrend(samples: readonly TagSample[], now: number): TagTrend | null {
+  const recent = samples.filter((sample) => now - sample.at <= RECENT_MS);
+  const before = samples.filter((sample) => now - sample.at > RECENT_MS && now - sample.at <= COMPARE_MS);
+  if (recent.length < 2 || before.length < 2) return null;
+  const change = average(recent) - average(before);
+  if (Math.abs(change) < MOVED_DB) return 'steady';
+  return change > 0 ? 'closer' : 'away';
+}
+
+/** The strength at 1 meter: the average of the last 10 seconds, or null with too few measurements. */
+export function calibrationLevel(samples: readonly TagSample[], now: number): number | null {
+  const recent = samples.filter((sample) => now - sample.at <= 10_000);
+  return recent.length < 3 ? null : average(recent);
+}
+
+/** A range on purpose: one number would look much more exact than Bluetooth is. */
+export function describeDistance(rssi: number, rssiAtOneMeter: number): string {
+  const meters = 10 ** ((rssiAtOneMeter - rssi) / FADE);
+  const from = Math.max(1, Math.round(meters / UNCERTAINTY));
+  const to = Math.round(meters * UNCERTAINTY);
+  if (to <= 1) return 'within 1 m';
+  if (from > 20) return 'more than 20 m';
+  return meters / UNCERTAINTY < 1 ? `within ${to} m` : `about ${from} to ${to} m`;
+}
