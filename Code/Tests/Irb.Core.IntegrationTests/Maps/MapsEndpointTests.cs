@@ -149,4 +149,36 @@ public sealed class MapsEndpointTests
             ct);
         invalidNoGo.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
+
+    [TestMethod]
+    public async Task DeleteZonesAndMap_NotActiveMap_RemovesThem()
+    {
+        var ct = TestContext.CancellationToken;
+        var robot = (await (await _client.PostAsJsonAsync("/api/v1/robots", new RegisterRobotRequest("Roomba 965"), ct))
+            .Content.ReadFromJsonAsync<RegisterRobotResponse>(JsonOptions, ct))!.Robot;
+        var map = (await (await _client.PostAsJsonAsync("/api/v1/maps", new CreateMapRequest(robot.Id, "Beneden"), ct))
+            .Content.ReadFromJsonAsync<MapDetailResponse>(JsonOptions, ct))!;
+
+        await _client.PostAsJsonAsync(
+            $"/api/v1/maps/{map.Id}/work-areas",
+            new UpsertWorkAreaRequest("Living", [new(0, 0), new(2000, 0), new(2000, 2000), new(0, 2000)], "Driven", true),
+            ct);
+        await _client.PostAsJsonAsync(
+            $"/api/v1/maps/{map.Id}/no-go-zones",
+            new UpsertNoGoZoneRequest("Stairs", [new(300, 300), new(700, 300), new(700, 700)], "Driven"),
+            ct);
+        var filled = (await (await _client.PostAsJsonAsync(
+            $"/api/v1/maps/{map.Id}/channels",
+            new UpsertChannelRequest("Hallway", [new(0, 0), new(4500, 0)], 400),
+            ct)).Content.ReadFromJsonAsync<MapDetailResponse>(JsonOptions, ct))!;
+
+        var withoutArea = await _client.DeleteAsync($"/api/v1/maps/{map.Id}/work-areas/{filled.WorkAreas[0].Id}", ct);
+        withoutArea.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await withoutArea.Content.ReadFromJsonAsync<MapDetailResponse>(JsonOptions, ct))!.WorkAreas.ShouldBeEmpty();
+
+        // The map still has a forbidden area and a path, so this also proves they are deleted along with it.
+        var deleteMap = await _client.DeleteAsync($"/api/v1/maps/{map.Id}", ct);
+        deleteMap.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await _client.GetAsync($"/api/v1/maps/{map.Id}", ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
 }

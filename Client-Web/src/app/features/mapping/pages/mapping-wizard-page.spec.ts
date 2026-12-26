@@ -4,6 +4,7 @@ import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/route
 import { Dispatcher } from '@ngrx/signals/events';
 import { MessageService } from '@openng/optimus-ui/api';
 import { Subject } from 'rxjs';
+import { LandscapeStage } from '../../../core/device/landscape-stage';
 import { ActiveRobotSession } from '../../../core/robot-link/active-robot-session';
 import { RobotLink } from '../../../core/robot-link/robot-link';
 import {
@@ -250,6 +251,31 @@ describe('MappingWizardPage', () => {
       expect.objectContaining({ severity: 'success', summary: 'Kitchen saved' }),
     );
     expect(fixture.nativeElement.textContent).toContain('Save & Dock');
+  });
+
+  it('tells the robot to stop recording when the page is left while recording', async () => {
+    await enterRecordStep('Start Mapping');
+    expect(mockLink.sendMapping).not.toHaveBeenCalledWith('rec.cancel');
+
+    fixture.destroy();
+
+    expect(mockLink.sendDrive).toHaveBeenLastCalledWith(0, 0);
+    expect(mockLink.sendMapping).toHaveBeenLastCalledWith('rec.cancel');
+  });
+
+  it('leaves the robot alone when the page is left before recording', () => {
+    fixture.destroy();
+    expect(mockLink.sendMapping).not.toHaveBeenCalled();
+  });
+
+  it('is a landscape page only while driving', async () => {
+    const setLandscapePage = vi.spyOn(TestBed.inject(LandscapeStage), 'setLandscapePage');
+    await enterRecordStep('Start Mapping');
+    expect(setLandscapePage).toHaveBeenLastCalledWith(true);
+
+    (fixture.nativeElement.querySelector('[aria-label="Cancel recording"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(setLandscapePage).toHaveBeenLastCalledWith(false);
   });
 
   it('keeps user on record step when API save fails', async () => {

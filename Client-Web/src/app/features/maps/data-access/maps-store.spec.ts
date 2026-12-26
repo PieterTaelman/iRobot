@@ -4,8 +4,10 @@ import { TestBed } from '@angular/core/testing';
 import { Dispatcher } from '@ngrx/signals/events';
 import { MessageService } from '@openng/optimus-ui/api';
 import { API_BASE_URL } from '../../../core/api/api-base-url';
+import { robotHubEvents } from '../../../core/realtime/robot-hub.events';
+import { MapDetail, MapSummary } from './map.models';
 import { MapsStore } from './maps-store';
-import { mapsPageEvents } from './maps.events';
+import { mapsApiEvents, mapsPageEvents } from './maps.events';
 
 describe('MapsStore', () => {
   let http: HttpTestingController;
@@ -45,5 +47,21 @@ describe('MapsStore', () => {
 
     expect(store.maps().length).toBe(1);
     expect(store.maps()[0].name).toBe('Ground floor');
+  });
+
+  it('removes a deleted map without asking the server for it again', () => {
+    const store = TestBed.inject(MapsStore);
+    const dispatcher = TestBed.inject(Dispatcher);
+    dispatcher.dispatch(mapsApiEvents.loaded([{ id: 'm1' }, { id: 'm2' }] as MapSummary[]));
+    dispatcher.dispatch(mapsApiEvents.detailLoaded({ id: 'm1' } as MapDetail));
+
+    dispatcher.dispatch(mapsPageEvents.deleteClicked('m1'));
+    const request = http.expectOne({ method: 'DELETE', url: 'https://api/api/v1/maps/m1' });
+    // The live message usually arrives before the answer to the delete itself.
+    dispatcher.dispatch(robotHubEvents.mapChanged({ mapId: 'm1', robotId: 'r1', version: 1, kind: 'Deleted' }));
+    request.flush(null);
+
+    expect(store.maps().map((m) => m.id)).toEqual(['m2']);
+    expect(store.selected()).toBeNull();
   });
 });
