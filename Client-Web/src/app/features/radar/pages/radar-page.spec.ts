@@ -82,7 +82,7 @@ describe('RadarPage', () => {
     expect(root().querySelector('li')?.textContent).toContain('4 min ago');
   });
 
-  it('opens the details of a device, keeps them live and tracks it from there', () => {
+  it('opens the details of a device, keeps them live and can track it', () => {
     const dialog = () => root().querySelector('[role=dialog]');
     const press = (text: string) =>
       Array.from(root().querySelectorAll('button'))
@@ -106,9 +106,13 @@ describe('RadarPage', () => {
       expect(text).toContain(part);
     expect(text).not.toContain('Distance');
 
+    expect(root().textContent).not.toContain('Tracking');
     press('Track on the radar');
     fixture.detectChanges();
     expect(root().textContent).toContain("Tracking Fresh 'n Rebel B.V.");
+    press('Stop tracking');
+    fixture.detectChanges();
+    expect(root().textContent).not.toContain('Tracking');
     press('Close');
     fixture.detectChanges();
     expect(dialog()).toBeNull();
@@ -181,7 +185,7 @@ describe('RadarPage', () => {
     expect(rows()[0]).toContain('AirTag 1171');
   });
 
-  it('follows a locked tag, tells its movement and gives meters after calibration', () => {
+  it('follows the tapped tag, tells its movement and gives meters after calibration', () => {
     const chipolo: DetectedTag = { id: 7, name: 'Chipolo', rssi: -80, ageMs: 100 };
     const button = (label: string) =>
       Array.from(root().querySelectorAll('button')).find(
@@ -194,12 +198,14 @@ describe('RadarPage', () => {
       }
     };
     receive({ devices: [rebel, chipolo] });
-    button('Lock Chipolo as favourite')?.click();
+    button('Track Chipolo')?.click();
+    fixture.detectChanges();
+    expect(root().querySelector('[role=dialog]')).toBeNull();
 
     walk(-80, -80, -80, -80, -68, -62, -60, -60);
     expect(root().querySelector('[role=img]')?.getAttribute('aria-label')).toContain('Very close. Chipolo');
     expect(root().textContent).toContain('Getting closer');
-    expect(root().querySelector('li')?.textContent).toContain('Chipolo');
+    expect(root().querySelector('[aria-current]')?.textContent).toContain('Chipolo');
     expect(root().textContent).not.toContain('within');
 
     button('This is 1 m')?.click();
@@ -207,7 +213,7 @@ describe('RadarPage', () => {
     expect(root().textContent).toMatch(/about \d+ to \d+ m/);
     expect(root().textContent).toContain('Moving away');
 
-    // The other tag is still there, but it is not the locked one.
+    // The other tag is still there, but it is not the tracked one.
     receive({ devices: [rebel] });
     vi.advanceTimersByTime(35_000);
     receive({ devices: [rebel] });
@@ -215,7 +221,7 @@ describe('RadarPage', () => {
     expect(root().textContent).toContain('No signal');
   });
 
-  it('locks a tag without a name on its address, but not with old robot software', () => {
+  it('tracks a tag without a name on its address, but not with old robot software', () => {
     const unnamed: DetectedTag = { id: 2, name: '', rssi: -66, ageMs: 500 };
     receive({ devices: [unnamed] });
     expect(root().querySelector('[aria-pressed]')).toBeNull();
@@ -224,7 +230,7 @@ describe('RadarPage', () => {
     expect(root().querySelector('[role=dialog]')?.textContent).toContain('Update the robot');
 
     receive({ devices: [{ ...unnamed, id: 70_001, model: 'accessory' }] });
-    root().querySelector<HTMLButtonElement>('[aria-pressed]')?.click();
+    root().querySelector<HTMLButtonElement>('li button')?.click();
     receive({ devices: [{ ...unnamed, id: 70_001, model: 'accessory' }] });
     expect(litRings()).toBe(1);
     expect(root().textContent).toContain('Tracking Find My tag 1171');
@@ -232,6 +238,24 @@ describe('RadarPage', () => {
     vi.advanceTimersByTime(35_000);
     receive({ devices: [] });
     expect(root().textContent).toContain('new Bluetooth address');
+  });
+
+  it('puts several favourites on top without tracking them', () => {
+    const tags = ['Chipolo', 'Eufy', 'Tile'].map((name, i): DetectedTag => ({ ...rebel, id: i + 1, name }));
+    const names = () => Array.from(root().querySelectorAll('li .truncate')).map((el) => el.textContent?.trim());
+    const star = (name: string) => {
+      root().querySelector<HTMLButtonElement>(`[aria-label="${name} as favourite"]`)?.click();
+      fixture.detectChanges();
+    };
+    receive({ devices: tags });
+    star('Eufy');
+    star('Tile');
+    expect(names()).toEqual(['Eufy', 'Tile', 'Chipolo']);
+    expect(root().querySelectorAll('[aria-pressed=true]')).toHaveLength(2);
+    expect(root().textContent).not.toContain('Tracking');
+
+    star('Eufy');
+    expect(names()).toEqual(['Tile', 'Chipolo', 'Eufy']);
   });
 
   it('ignores another robot', () => {

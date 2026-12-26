@@ -13,7 +13,8 @@
   </div>
 
   <irb-radar-view
-    class="mt-2"
+    #radar
+    class="mt-2 scroll-mt-24"
     [rings]="zones"
     [lit]="inRange()?.zone ?? null"
     [litName]="inRange()?.name ?? ''"
@@ -24,10 +25,10 @@
 
 <div class="mx-auto flex max-w-[720px] flex-col gap-3 px-3 pt-2 pb-4">
   <section class="irb-card flex flex-col gap-3" aria-label="Tracked tag">
-    @if (favourite(); as locked) {
+    @if (tracking()) {
       <div class="flex items-center justify-between gap-2">
         <span class="irb-chip is-accent min-w-0"
-          ><span class="truncate">Tracking {{ favouriteName() }}</span></span
+          ><span class="truncate">Tracking {{ trackingName() }}</span></span
         >
         @if (trend(); as current) {
           <span class="irb-chip shrink-0" [class.is-ok]="current.kind === 'closer'">
@@ -56,26 +57,37 @@
           <span class="text-lg font-semibold text-irb-muted">{{ meters }}</span>
         }
       </div>
-      <div class="text-sm text-irb-muted">{{ headline().detail }}</div>
+      <div class="flex items-baseline justify-between gap-3">
+        <div class="text-sm text-irb-muted">{{ headline().detail }}</div>
+        @if (tracking()) {
+          <button
+            type="button"
+            class="irb-touch -my-3 -mr-1 shrink-0 cursor-pointer border-0 bg-transparent px-1 text-xs text-irb-muted underline"
+            (click)="stopTracking()"
+          >
+            Stop tracking
+          </button>
+        }
+      </div>
     </div>
 
-    @if (noSignal() && favourite()) {
+    @if (noSignal() && tracking()) {
       <p class="m-0 rounded-xl bg-irb-accent-soft px-3 py-2 text-sm text-irb-text">
         This does not mean that the tag is gone. It may be blocked or its battery empty.
-        @if (favourite()?.unnamed) {
-          It may also have a new Bluetooth address. Then it is in the list as a new device: lock that one.
+        @if (tracking()?.unnamed) {
+          It may also have a new Bluetooth address. Then it is in the list as a new device: tap that one.
         }
       </p>
     } @else if (inRange()) {
       <p class="m-0 text-xs text-irb-muted">Rough distance from the signal strength. The direction is unknown.</p>
     }
 
-    @if (favourite(); as locked) {
+    @if (tracking(); as tracked) {
       @if (calibration() !== null) {
         <div class="flex items-center gap-3 rounded-xl bg-irb-subtle py-2 pr-2 pl-3">
           <p class="m-0 flex-1 text-xs text-irb-text">
             {{
-              locked.rssiAtOneMeter === null
+              tracked.rssiAtOneMeter === null
                 ? 'To see meters, hold the tag 1 meter from the robot for 10 seconds.'
                 : 'Meters look wrong? Hold the tag 1 meter from the robot and set it again.'
             }}
@@ -99,10 +111,6 @@
     }
   </section>
 
-  @if (favourite() && detected().length === 0) {
-    <button type="button" class="irb-btn-charcoal" (click)="releaseFavourite()">Stop tracking this tag</button>
-  }
-
   @if (scanning() || detected().length > 0) {
     <section class="irb-card" aria-label="Detected">
       <div class="flex items-center justify-between gap-2">
@@ -120,10 +128,8 @@
       @if (!scanning()) {
         <p class="m-0 text-xs text-irb-muted">Not live. The tags may have moved since then.</p>
       }
-      @if (!favourite() && detected().length > 0) {
-        <p class="m-0 text-xs text-irb-muted">
-          Tap a device for its details, or a star to lock it. The radar then follows only that one.
-        </p>
+      @if (detected().length > 0) {
+        <p class="m-0 text-xs text-irb-muted">Tap a device to track it on the radar. A star keeps it at the top.</p>
       }
       <ul class="m-0 list-none p-0">
         @for (tag of detected(); track tag.id) {
@@ -131,12 +137,13 @@
             <button
               type="button"
               class="flex min-w-0 flex-1 cursor-pointer items-center gap-3 border-0 bg-transparent p-0 text-left"
-              [attr.aria-label]="'Details of ' + tag.name"
-              (click)="open(tag)"
+              [attr.aria-label]="'Track ' + tag.name"
+              [attr.aria-current]="tag.isTracked ? 'true' : null"
+              (click)="select(tag)"
             >
               <span
                 class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
-                [class]="tag.isFavourite ? 'bg-irb-accent-soft text-irb-accent' : 'bg-irb-subtle text-irb-muted'"
+                [class]="tag.isTracked ? 'bg-irb-accent-soft text-irb-accent' : 'bg-irb-subtle text-irb-muted'"
               >
                 <svg
                   aria-hidden="true"
@@ -150,23 +157,42 @@
                 </svg>
               </span>
               <div class="min-w-0 flex-1">
-                <div class="truncate text-sm font-semibold text-irb-text">{{ tag.name }}</div>
-                <div class="text-xs text-irb-muted">{{ tag.hint }}</div>
-              </div>
-              <div class="shrink-0 text-right">
-                <div class="text-sm font-semibold text-irb-text">
-                  {{ tag.heard || !scanning() ? zones[tag.zone] : 'No signal' }}
+                <div
+                  class="truncate text-sm font-semibold"
+                  [class]="tag.isTracked ? 'text-irb-accent' : 'text-irb-text'"
+                >
+                  {{ tag.name }}
                 </div>
-                <div class="text-xs text-irb-muted tabular-nums">{{ tag.rssi }} dBm · {{ tag.age }}</div>
+                <div class="text-xs text-irb-muted tabular-nums">
+                  {{ tag.heard || !scanning() ? zones[tag.zone] : 'No signal' }} · {{ tag.rssi }} dBm · {{ tag.age }}
+                </div>
               </div>
             </button>
-            @if (tag.canLock) {
+            <button
+              type="button"
+              class="irb-touch flex shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent text-irb-muted"
+              [attr.aria-label]="'Details of ' + tag.name"
+              (click)="open(tag)"
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                class="h-6 w-6"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <circle cx="12" cy="12" r="9" />
+                <path stroke-linecap="round" d="M12 11v5.5M12 7.5v.01" />
+              </svg>
+            </button>
+            @if (tag.canSave) {
               <button
                 type="button"
-                class="irb-touch -mr-2 flex cursor-pointer items-center justify-center border-0 bg-transparent"
+                class="irb-touch -mr-2 -ml-3 flex shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent"
                 [class]="tag.isFavourite ? 'text-irb-accent' : 'text-irb-muted'"
                 [attr.aria-pressed]="tag.isFavourite"
-                [attr.aria-label]="'Lock ' + tag.name + ' as favourite'"
+                [attr.aria-label]="tag.name + ' as favourite'"
                 (click)="toggleFavourite(tag)"
               >
                 <svg
@@ -184,7 +210,7 @@
                 </svg>
               </button>
             } @else {
-              <span class="-mr-2 w-12 shrink-0"></span>
+              <span class="-mr-2 -ml-3 w-12 shrink-0"></span>
             }
           </li>
         } @empty {
@@ -196,5 +222,10 @@
 </div>
 
 @if (opened(); as tag) {
-  <irb-tag-details-sheet [tag]="tag" (closed)="open(null)" (lockToggled)="toggleFavourite(tag)" />
+  <irb-tag-details-sheet
+    [tag]="tag"
+    (closed)="close()"
+    (trackingToggled)="toggleTracking(tag)"
+    (favouriteToggled)="toggleFavourite(tag)"
+  />
 }

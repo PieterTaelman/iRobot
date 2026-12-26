@@ -15,8 +15,11 @@ export interface TagDetails {
   address?: string | null;
   battery?: number | null;
   away?: boolean | null;
-  canLock: boolean;
+  /** Closer, away or not moving, while the tag is tracked. */
+  trend: string | null;
+  canSave: boolean;
   isFavourite: boolean;
+  isTracked: boolean;
 }
 
 const BATTERY_TEXTS: readonly string[] = ['Full', 'Medium', 'Low', 'Very low'];
@@ -46,8 +49,34 @@ const BATTERY_TEXTS: readonly string[] = ['Full', 'Medium', 'Low', 'Very low'];
         <div class="flex items-center gap-3">
           <div class="min-w-0 flex-1">
             <h2 class="m-0 truncate font-display text-xl font-bold text-irb-text">{{ tag().name }}</h2>
-            <div class="text-sm text-irb-muted">{{ tag().live ? 'Heard now' : 'Not heard now' }}</div>
+            <div class="text-sm text-irb-muted">
+              {{ tag().live ? (tag().trend ?? 'Heard now') : 'Not heard now' }}
+            </div>
           </div>
+          @if (tag().canSave) {
+            <button
+              type="button"
+              class="irb-icon-btn h-11 w-11"
+              [class.text-irb-accent]="tag().isFavourite"
+              [attr.aria-pressed]="tag().isFavourite"
+              aria-label="Favourite"
+              (click)="favouriteToggled.emit()"
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                class="h-5 w-5"
+                [attr.fill]="tag().isFavourite ? 'currentColor' : 'none'"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <path
+                  stroke-linejoin="round"
+                  d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9L12 3z"
+                />
+              </svg>
+            </button>
+          }
           <button type="button" aria-label="Close" class="irb-icon-btn h-11 w-11" (click)="closed.emit()">
             <svg
               aria-hidden="true"
@@ -79,13 +108,13 @@ const BATTERY_TEXTS: readonly string[] = ['Full', 'Medium', 'Low', 'Very low'];
           Devices change their Bluetooth address now and then. One that told its brand is recognised again.
         </p>
 
-        @if (tag().canLock) {
+        @if (tag().canSave) {
           <button
             type="button"
-            [class]="tag().isFavourite ? 'irb-btn-charcoal' : 'irb-btn-primary'"
-            (click)="lockToggled.emit()"
+            [class]="tag().isTracked ? 'irb-btn-charcoal' : 'irb-btn-primary'"
+            (click)="trackingToggled.emit()"
           >
-            {{ tag().isFavourite ? 'Stop tracking' : 'Track on the radar' }}
+            {{ tag().isTracked ? 'Stop tracking' : 'Track on the radar' }}
           </button>
         } @else {
           <p class="m-0 text-sm text-irb-text">Update the robot in Settings to track a device without a brand.</p>
@@ -97,7 +126,8 @@ const BATTERY_TEXTS: readonly string[] = ['Full', 'Medium', 'Low', 'Very low'];
 export class TagDetailsSheet {
   readonly tag = input.required<TagDetails>();
   readonly closed = output<void>();
-  readonly lockToggled = output<void>();
+  readonly trackingToggled = output<void>();
+  readonly favouriteToggled = output<void>();
 
   protected readonly rows = computed(() => {
     const tag = this.tag();

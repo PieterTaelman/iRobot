@@ -1,20 +1,28 @@
 import { DetectedTag } from '../../../core/robot-link/robot-link.models';
 
-/** One measurement of the favourite tag. */
+/** One measurement of the tracked tag. */
 export interface TagSample {
   /** Clock time in ms at which the robot heard the tag. */
   at: number;
   rssi: number;
 }
 
-export interface FavouriteTag {
+/** A tag that this phone remembers. */
+export interface SavedTag {
   /** The brand the tag tells, or empty. */
   name: string;
   /** Signal strength at 1 meter, or null while it was not calibrated. */
   rssiAtOneMeter: number | null;
   /** Only until the tag tells its brand: the number of its address, and what to call it. */
   unnamed?: { id: number; label: string };
+  favourite: boolean;
+  /** The radar follows this one. At most one per robot. */
+  tracked: boolean;
 }
+
+/** Tells whether a detected tag is this saved one: by brand, or by address as long as there is no brand. */
+export const isSavedTag = (saved: SavedTag, tag: { id: number; name: string }): boolean =>
+  saved.unnamed ? saved.unnamed.id === tag.id : saved.name === tag.name;
 
 export type TagTrend = 'closer' | 'away' | 'steady';
 
@@ -32,17 +40,16 @@ const average = (samples: readonly TagSample[]): number =>
   samples.reduce((sum, sample) => sum + sample.rssi, 0) / samples.length;
 
 /**
- * Finds the favourite by its name, because the Bluetooth address of a tag changes all the time. Without a name there is
+ * Finds a saved tag by its name, because the Bluetooth address of a tag changes all the time. Without a name there is
  * only the address, which works until it changes.
  * Of two tags with the same name it stays with the one it followed, as long as that one is heard.
  */
-export function findFavourite(
+export function findSavedTag(
   devices: readonly DetectedTag[],
-  favourite: FavouriteTag,
+  saved: SavedTag,
   followedId: number | null,
 ): DetectedTag | null {
-  if (favourite.unnamed) return devices.find((tag) => tag.id === favourite.unnamed?.id) ?? null;
-  const candidates = devices.filter((tag) => tag.name === favourite.name);
+  const candidates = devices.filter((tag) => isSavedTag(saved, tag));
   const followed = candidates.find((tag) => tag.id === followedId && tag.ageMs < COMPARE_MS);
   return followed ?? candidates.sort((a, b) => a.ageMs - b.ageMs)[0] ?? null;
 }
