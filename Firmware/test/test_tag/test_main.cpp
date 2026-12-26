@@ -24,6 +24,19 @@ void test_find_my_frames() {
     TEST_ASSERT_TRUE(findMyFrame(nullptr, 0) == Frame::None);
 }
 
+void test_model_comes_from_the_status_byte() {
+    const auto model = [](uint8_t status) {
+        const uint8_t data[] = {0x4C, 0x00, 0x12, 0x02, status, 0x03};
+        return findMyModel(data, sizeof(data));
+    };
+    TEST_ASSERT_TRUE(model(0x00) == Model::AppleDevice);
+    TEST_ASSERT_TRUE(model(0x10) == Model::AirTag);
+    TEST_ASSERT_TRUE(model(0x24) == Model::Accessory);
+    TEST_ASSERT_TRUE(model(0xF0) == Model::AirPods);  // the highest bits are the battery
+    const uint8_t noStatus[] = {0x4C, 0x00, 0x12, 0x00};
+    TEST_ASSERT_TRUE(findMyModel(noStatus, sizeof(noStatus)) == Model::Accessory);
+}
+
 void test_brand_as_read_from_the_real_tag() {
     std::string brand = "Fresh \xE2\x80\x99n Rebel B.V.";
     brand.resize(64, '\0');
@@ -79,6 +92,51 @@ void test_failed_checks_wait_longer_each_time_but_never_stop() {
         now += wait;
         if (i < Tracker::kMaxDoublings) wait *= 2;
     }
+}
+
+void test_failed_tag_is_tried_again_soon_when_it_comes_closer() {
+    Tracker t;
+    uint64_t a = 0;
+    t.seen(3, -80, 1000);
+    t.checked(3, CheckResult::Failed, 1000);
+    t.seen(3, -80 + Tracker::kCloserDb, 2000);
+    TEST_ASSERT_FALSE(t.nextToCheck(2000, a));
+    t.seen(3, -80 + Tracker::kCloserDb - 1, 7000);
+    TEST_ASSERT_FALSE(t.nextToCheck(7000, a));
+    t.seen(3, -80 + Tracker::kCloserDb, 7000);
+    TEST_ASSERT_TRUE(t.nextToCheck(7000, a));
+}
+
+void test_accessory_goes_before_a_stronger_phone() {
+    Tracker t;
+    uint64_t a = 0;
+    t.seen(1, -40, 1000, Model::AppleDevice);
+    t.seen(2, -75, 1000, Model::Accessory);
+    TEST_ASSERT_TRUE(t.nextToCheck(1000, a));
+    TEST_ASSERT_TRUE(a == 2);
+    t.checked(2, CheckResult::Ours, 1000);
+    TEST_ASSERT_TRUE(t.nextToCheck(1000, a));
+    TEST_ASSERT_TRUE(a == 1);
+}
+
+void test_new_scan_keeps_the_brand_and_the_number() {
+    Tracker t;
+    std::array<Nearby, Tracker::kMaxNearby> list;
+    t.seen(1, -60, 1000);
+    t.checked(1, CheckResult::Ours, 1000, "Fresh");
+    t.nearby(1000, list);
+    const uint32_t id = list[0].id;
+    TEST_ASSERT_TRUE(id > 0xFFFF && id <= 0x7FFFFFFF);
+
+    t.newScan();
+    TEST_ASSERT_EQUAL(0, t.recognised());
+    TEST_ASSERT_TRUE(t.seen(1, -60, 9000) == Verdict::Ours);
+    t.seen(1, -60, 9500);
+    TEST_ASSERT_EQUAL(1, t.recognised());
+    t.nearby(9500, list);
+    TEST_ASSERT_EQUAL_STRING("Fresh", list[0].brand);
+    TEST_ASSERT_EQUAL(id, list[0].id);
+    TEST_ASSERT_TRUE(Tracker::idOf(2) != id);
 }
 
 void test_strongest_fresh_signal_goes_first() {
@@ -190,6 +248,10 @@ int main() {
     RUN_TEST(test_tag_is_found_again_after_an_address_change);
     RUN_TEST(test_other_tags_are_left_alone);
     RUN_TEST(test_failed_checks_wait_longer_each_time_but_never_stop);
+    RUN_TEST(test_model_comes_from_the_status_byte);
+    RUN_TEST(test_failed_tag_is_tried_again_soon_when_it_comes_closer);
+    RUN_TEST(test_accessory_goes_before_a_stronger_phone);
+    RUN_TEST(test_new_scan_keeps_the_brand_and_the_number);
     RUN_TEST(test_strongest_fresh_signal_goes_first);
     RUN_TEST(test_weak_signal_is_not_asked);
     RUN_TEST(test_list_stays_small_and_drops_the_oldest);

@@ -1,6 +1,7 @@
 import { DetectedTag } from '../../../core/robot-link/robot-link.models';
 import { TagSample, calibrationLevel, describeDistance, findFavourite, tagTrend } from './tag-tracking';
 
+const named = (name: string) => ({ name, rssiAtOneMeter: null });
 const tag = (id: number, name: string, ageMs = 500): DetectedTag => ({ id, kind: 'other', name, rssi: -60, ageMs });
 /** One sample every 2 seconds, the last one at time 0. */
 const samples = (...rssi: number[]): TagSample[] =>
@@ -8,13 +9,19 @@ const samples = (...rssi: number[]): TagSample[] =>
 
 describe('findFavourite', () => {
   it('finds the tag again under a new address', () => {
-    expect(findFavourite([tag(9, 'Chipolo'), tag(8, 'Rebel')], 'Rebel', 3)?.id).toBe(8);
-    expect(findFavourite([tag(9, 'Chipolo')], 'Rebel', 9)).toBeNull();
+    expect(findFavourite([tag(9, 'Chipolo'), tag(8, 'Rebel')], named('Rebel'), 3)?.id).toBe(8);
+    expect(findFavourite([tag(9, 'Chipolo')], named('Rebel'), 9)).toBeNull();
+  });
+
+  it('finds a tag without a name by its address only', () => {
+    const favourite = { name: '', rssiAtOneMeter: null, unnamed: { id: 70_001, label: 'AirTag 1171' } };
+    expect(findFavourite([tag(70_002, ''), tag(70_001, '')], favourite, null)?.id).toBe(70_001);
+    expect(findFavourite([tag(70_002, '')], favourite, 70_002)).toBeNull();
   });
 
   it('stays with the followed one of two equal names until it is silent', () => {
-    expect(findFavourite([tag(1, 'Rebel', 200), tag(2, 'Rebel', 3000)], 'Rebel', 2)?.id).toBe(2);
-    expect(findFavourite([tag(1, 'Rebel', 200), tag(2, 'Rebel', 60_000)], 'Rebel', 2)?.id).toBe(1);
+    expect(findFavourite([tag(1, 'Rebel', 200), tag(2, 'Rebel', 3000)], named('Rebel'), 2)?.id).toBe(2);
+    expect(findFavourite([tag(1, 'Rebel', 200), tag(2, 'Rebel', 60_000)], named('Rebel'), 2)?.id).toBe(1);
   });
 });
 

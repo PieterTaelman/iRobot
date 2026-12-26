@@ -5,8 +5,8 @@ import { Dispatcher } from '@ngrx/signals/events';
 import { interval, map } from 'rxjs';
 import { ActiveRobotSession } from '../../../core/robot-link/active-robot-session';
 import { RobotLink } from '../../../core/robot-link/robot-link';
-import { DetectedTag } from '../../../core/robot-link/robot-link.models';
 import { RadarView } from '../../../shared/radar-view/radar-view';
+import { HeardTag, describeTag, hasAddressId } from '../data-access/detected-tags';
 import { FavouriteTagStore } from '../data-access/favourite-tag-store';
 import { RadarStore } from '../data-access/radar-store';
 import { radarPageEvents } from '../data-access/radar.events';
@@ -71,24 +71,27 @@ export class RadarPage {
     () => this.favourites.favourites()[this.session.activeRobot()?.id ?? ''] ?? null,
   );
 
-  /** The list of the running scan, or else what the last scan of this robot found. */
+  /** What to call the favourite. */
+  protected readonly favouriteName = computed(() => {
+    const favourite = this.favourite();
+    return favourite && (favourite.unnamed?.label ?? favourite.name);
+  });
+
+  /** Everything this robot heard since the last Reset, with the favourite first. */
   protected readonly detected = computed(() => {
-    const last = this.store.lastResult();
-    const result = this.scanning()
-      ? { devices: this.scan()?.devices ?? [], receivedAt: this.store.receivedAt() }
-      : last?.robotId === this.session.activeRobot()?.id
-        ? last
-        : null;
-    const favourite = this.favourite()?.name;
-    const tags = (result?.devices ?? []).map((tag) => {
-      const ageMs = tag.ageMs + this.now() - (result?.receivedAt ?? 0);
+    const heard = this.store.detected()[this.session.activeRobot()?.id ?? ''] ?? [];
+    const favourite = this.favourite();
+    const tags = heard.map((tag) => {
+      const ageMs = Math.max(0, this.now() - tag.heardAt);
       return {
         id: tag.id,
-        // Without a name it could not be found again after its address changes.
-        canLock: tag.name !== '',
-        isFavourite: tag.name !== '' && tag.name === favourite,
+        brand: tag.name,
+        // Old robot software gives a tag without a name another number in the next scan.
+        canLock: tag.name !== '' || hasAddressId(tag.id),
+        isFavourite:
+          favourite !== null && (favourite.unnamed ? tag.id === favourite.unnamed.id : tag.name === favourite.name),
         isDog: tag.kind === 'dog',
-        name: tag.name || 'Unknown tag',
+        name: describeTag(tag),
         hint: this.hint(tag),
         rssi: tag.rssi,
         zone: tagZone(tag.rssi),
@@ -107,10 +110,10 @@ export class RadarPage {
     const favourite = this.favourite();
     if (!favourite) return this.detected().find((tag) => tag.isDog) ?? null;
     const last = this.samples().at(-1);
-    if (!last) return null;
+    if (!last) return this.detected().find((tag) => tag.isFavourite) ?? null;
     const ageMs = this.now() - last.at;
     return {
-      name: favourite.name,
+      name: favourite.unnamed?.label ?? favourite.name,
       rssi: last.rssi,
       zone: tagZone(last.rssi),
       heard: ageMs < SIGNAL_LOST_MS,
@@ -141,18 +144,18 @@ export class RadarPage {
   protected readonly headline = computed<Headline>(() => {
     const scan = this.scan();
     const tag = this.tracked();
-    const favourite = this.favourite();
+    const favourite = this.favouriteName();
     if (!scan) return this.silentHeadline();
     if (scan.problem) return { title: 'Bluetooth not started', detail: scan.problem };
     if (!scan.running)
-      return { title: 'Bluetooth is off', detail: `Tap Start to look for ${favourite?.name ?? "the dog's tag"}.` };
+      return { title: 'Bluetooth is off', detail: `Tap Start to look for ${favourite ?? "the dog's tag"}.` };
     if (scan.paused) return { title: 'Paused', detail: 'Bluetooth waits while the robot moves or works.' };
     if (tag?.heard) return { title: this.zones[tag.zone], detail: `${tag.name} · ${tag.rssi} dBm · ${tag.age}` };
     return {
       title: 'No signal',
       detail: tag
         ? `${tag.name} · last heard ${tag.age} · ${this.zones[tag.zone]}`
-        : `${favourite?.name ?? "The dog's tag"} was not heard yet.`,
+        : `${favourite ?? "The dog's tag"} was not heard yet.`,
     };
   });
 
@@ -162,14 +165,19 @@ export class RadarPage {
     this.dispatcher.dispatch(radarPageEvents.scanSwitched(on));
   }
 
-  protected toggleFavourite(tag: { id: number; name: string; isFavourite: boolean }): void {
+  protected toggleFavourite(tag: { id: number; brand: string; name: string; isFavourite: boolean }): void {
     const robotId = this.session.activeRobot()?.id;
     if (!robotId) return;
     this.dispatcher.dispatch(
       tag.isFavourite
         ? radarPageEvents.favouriteReleased(robotId)
-        : radarPageEvents.favouriteLocked({ robotId, name: tag.name, tagId: this.scanning() ? tag.id : null }),
+        : radarPageEvents.favouriteLocked({ robotId, name: tag.brand, tagId: tag.id, label: tag.name }),
     );
+  }
+
+  protected resetList(): void {
+    const robotId = this.session.activeRobot()?.id;
+    if (robotId) this.dispatcher.dispatch(radarPageEvents.listReset(robotId));
   }
 
   protected releaseFavourite(): void {
@@ -192,14 +200,14 @@ export class RadarPage {
     return { title: 'No radar data', detail: 'The robot is offline or needs software 0.11.0 or newer. See Settings.' };
   }
 
-  private hint(tag: DetectedTag): string {
+  private hint(tag: HeardTag): string {
     switch (tag.kind) {
       case 'dog':
         return "Dog's tag";
       case 'other':
         return 'Another tag';
       default:
-        return 'No name yet, so it cannot be locked';
+        return hasAddressId(tag.id) ? 'No brand name yet' : 'Update the robot in Settings to lock it';
     }
   }
 }

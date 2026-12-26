@@ -21,7 +21,7 @@ describe('FavouriteTagStore', () => {
 
   it('follows only the favourite, also under a new address', () => {
     const store = TestBed.inject(FavouriteTagStore);
-    dispatch(radarPageEvents.favouriteLocked({ robotId: 'bot-1', name: 'Chipolo', tagId: 4 }));
+    dispatch(radarPageEvents.favouriteLocked({ robotId: 'bot-1', name: 'Chipolo', tagId: 4, label: 'Chipolo' }));
     receive([chipolo, { ...chipolo, id: 5, name: 'Other', rssi: -40 }]);
     vi.advanceTimersByTime(2000);
     receive([{ ...chipolo, id: 9, rssi: -60 }]);
@@ -32,7 +32,7 @@ describe('FavouriteTagStore', () => {
 
   it('counts one measurement once, and forgets the number of the tag when the scan stops', () => {
     const store = TestBed.inject(FavouriteTagStore);
-    dispatch(radarPageEvents.favouriteLocked({ robotId: 'bot-1', name: 'Chipolo', tagId: 4 }));
+    dispatch(radarPageEvents.favouriteLocked({ robotId: 'bot-1', name: 'Chipolo', tagId: 4, label: 'Chipolo' }));
     receive([chipolo]);
     vi.advanceTimersByTime(1000);
     receive([{ ...chipolo, ageMs: 1100 }]);
@@ -43,9 +43,27 @@ describe('FavouriteTagStore', () => {
     expect(store.samples()).toHaveLength(1);
   });
 
+  it('locks a tag without a name on its address, and on its name as soon as it tells one', () => {
+    const store = TestBed.inject(FavouriteTagStore);
+    const unnamed: DetectedTag = { ...chipolo, id: 70_001, kind: 'unknown', name: '' };
+    dispatch(radarPageEvents.favouriteLocked({ robotId: 'bot-1', name: '', tagId: 70_001, label: 'AirTag 1171' }));
+    receive([unnamed]);
+    expect(store.samples()).toHaveLength(1);
+    dispatch(radarPageEvents.favouriteCalibrated({ robotId: 'bot-1', rssiAtOneMeter: -61 }));
+
+    receive([{ ...unnamed, name: 'Chipolo' }]);
+    const expected = { 'bot-1': { name: 'Chipolo', rssiAtOneMeter: -61 } };
+    expect(store.favourites()).toEqual(expected);
+    expect(JSON.parse(localStorage.getItem('irb.radar.favourites') ?? '')).toEqual(expected);
+
+    vi.advanceTimersByTime(2000);
+    receive([{ ...chipolo, id: 80_000 }]);
+    expect(store.followedId()).toBe(80_000);
+  });
+
   it('remembers the favourite and its calibration per robot', () => {
     TestBed.inject(FavouriteTagStore);
-    dispatch(radarPageEvents.favouriteLocked({ robotId: 'bot-1', name: 'Chipolo', tagId: 4 }));
+    dispatch(radarPageEvents.favouriteLocked({ robotId: 'bot-1', name: 'Chipolo', tagId: 4, label: 'Chipolo' }));
     dispatch(radarPageEvents.favouriteCalibrated({ robotId: 'bot-1', rssiAtOneMeter: -61 }));
 
     TestBed.resetTestingModule();

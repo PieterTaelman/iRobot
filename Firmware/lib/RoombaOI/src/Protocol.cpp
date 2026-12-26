@@ -131,7 +131,7 @@ std::string encodeTagScan(const TagScanMessage& t) {
         if (i > 0) out += ",";
         out += "{\"id\":" + std::to_string(d.id) + ",\"kind\":" + jsonEscape(d.kind) +
                ",\"name\":" + jsonEscape(d.name) + ",\"rssi\":" + std::to_string(d.rssi) +
-               ",\"age\":" + std::to_string(d.ageMs) + "}";
+               ",\"age\":" + std::to_string(d.ageMs) + ",\"model\":" + jsonEscape(d.model) + "}";
     }
     return out + "]}";
 }

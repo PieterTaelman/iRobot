@@ -99,33 +99,49 @@ describe('RadarPage', () => {
     expect(litRings()).toBe(0);
     expect(root().textContent).toContain('Bluetooth is off');
     const list = root().querySelector('[aria-label=Detected]')?.textContent;
-    expect(list).toContain('Detected in the last scan');
+    expect(list).toContain('Not live');
     expect(list).toContain("Fresh 'n Rebel B.V.");
     expect(list).toContain('Close');
     expect(list).toContain('2 min ago');
   });
 
-  it('shows the last scan again after the app was closed, only for the same robot', () => {
-    const saved = (robotId: string) => JSON.stringify({ robotId, devices: [dog], receivedAt: Date.now() });
+  it('shows the list again after the app was closed, only for the same robot', () => {
     const reopen = () => {
       TestBed.resetTestingModule();
       setup();
       return root().textContent;
     };
 
-    localStorage.setItem('irb.radar.lastResult', saved('bot-1'));
-    expect(reopen()).toContain('Detected in the last scan');
-    localStorage.setItem('irb.radar.lastResult', saved('bot-2'));
-    expect(reopen()).not.toContain('Detected');
-    localStorage.setItem('irb.radar.lastResult', 'broken');
+    receive({ devices: [dog] });
+    receive({ devices: [{ ...dog, id: 3, name: 'Chipolo', kind: 'other' }] }, 'bot-2');
+    expect(reopen()).toContain("Fresh 'n Rebel B.V.");
+    expect(root().textContent).not.toContain('Chipolo');
+    localStorage.setItem('irb.radar.detected', 'broken');
     expect(reopen()).not.toContain('Detected');
   });
 
-  it('starts the list again with a new scan', () => {
-    receive({ devices: [dog] });
+  it('keeps every tag that was heard until Reset, also in the next scan', () => {
+    const airTag: DetectedTag = { id: 70_001, kind: 'unknown', name: '', model: 'airtag', rssi: -80, ageMs: 500 };
+    const rows = () => Array.from(root().querySelectorAll('li')).map((li) => li.textContent);
+    receive({ devices: [dog, airTag] });
+    vi.advanceTimersByTime(40_000);
+    receive({ devices: [{ ...dog, id: 2 }] });
+    expect(rows()).toHaveLength(2);
+    expect(rows()[1]).toContain('AirTag 1171');
+    expect(rows()[1]).toContain('No signal');
+
     receive({ running: false });
     receive({ devices: [] });
+    expect(rows()).toHaveLength(2);
+
+    const reset = Array.from(root().querySelectorAll('button')).find((b) => b.textContent?.includes('Reset list'));
+    reset?.click();
+    // The robot still reports what it heard before the reset.
+    vi.advanceTimersByTime(1000);
+    receive({ devices: [{ ...airTag, ageMs: 5000 }] });
     expect(root().textContent).toContain('Nothing heard yet');
+    receive({ devices: [airTag] });
+    expect(rows()[0]).toContain('AirTag 1171');
   });
 
   it('follows a locked tag, tells its movement and gives meters after calibration', () => {
@@ -162,9 +178,21 @@ describe('RadarPage', () => {
     expect(root().textContent).toContain('No signal');
   });
 
-  it('cannot lock a tag without a name', () => {
-    receive({ devices: [{ id: 2, kind: 'unknown', name: '', rssi: -90, ageMs: 2000 }] });
+  it('locks a tag without a name on its address, but not with old robot software', () => {
+    const unnamed: DetectedTag = { id: 2, kind: 'unknown', name: '', rssi: -66, ageMs: 500 };
+    receive({ devices: [unnamed] });
     expect(root().querySelector('[aria-pressed]')).toBeNull();
+    expect(root().textContent).toContain('Update the robot');
+
+    receive({ devices: [{ ...unnamed, id: 70_001, model: 'accessory' }] });
+    root().querySelector<HTMLButtonElement>('[aria-pressed]')?.click();
+    receive({ devices: [{ ...unnamed, id: 70_001, model: 'accessory' }] });
+    expect(litRings()).toBe(1);
+    expect(root().textContent).toContain('Tracking Find My tag 1171');
+
+    vi.advanceTimersByTime(35_000);
+    receive({ devices: [] });
+    expect(root().textContent).toContain('new Bluetooth address');
   });
 
   it('ignores another robot', () => {

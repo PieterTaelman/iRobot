@@ -142,7 +142,7 @@ public sealed class RunsAndGatewayTests
             t = "tag",
             running = true,
             paused = false,
-            devices = new[] { new { id = 4, kind = "dog", name = "Fresh 'n Rebel B.V.", rssi = -64, age = 1200 } },
+            devices = new[] { new { id = 4, kind = "dog", name = "Fresh 'n Rebel B.V.", rssi = -64, age = 1200, model = "accessory" } },
         }, ct);
         var tagEvent = await tagsReceived.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
         tagEvent.GetProperty("robotId").GetGuid().ShouldBe(robot.Id);
@@ -150,6 +150,7 @@ public sealed class RunsAndGatewayTests
         scan.GetProperty("running").GetBoolean().ShouldBeTrue();
         scan.GetProperty("devices")[0].GetProperty("name").GetString().ShouldBe("Fresh 'n Rebel B.V.");
         scan.GetProperty("devices")[0].GetProperty("ageMs").GetInt32().ShouldBe(1200);
+        scan.GetProperty("devices")[0].GetProperty("model").GetString().ShouldBe("accessory");
 
         // Remote relay drive command reaches robot socket.
         var driveResp = await _client.PostAsJsonAsync(

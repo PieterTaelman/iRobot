@@ -42,8 +42,9 @@ public sealed record RobotTelemetryDto(
 /// <summary>
 /// A Bluetooth tag the robot hears. Kind is dog, other, or unknown while the tag did not tell its brand.
 /// The strength gives a rough distance and never a direction.
+/// Model is accessory, airtag, airpods or apple, and null with robot software before 0.12.0.
 /// </summary>
-public sealed record RobotTagDto(int Id, string Kind, string Name, int Rssi, int AgeMs);
+public sealed record RobotTagDto(int Id, string Kind, string Name, int Rssi, int AgeMs, string? Model = null);
 
 public sealed record RobotTagScanDto(bool Running, bool Paused, string? Problem, IReadOnlyList<RobotTagDto> Devices);
 

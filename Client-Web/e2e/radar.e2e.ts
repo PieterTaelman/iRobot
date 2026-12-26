@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 const robot = {
   id: '0192b100-0000-7000-8000-000000000001',
   name: 'Roomba 965',
-  firmwareVersion: '0.11.0',
+  firmwareVersion: '0.12.0',
   lastSeenAt: null,
   activeMapId: null,
   directHost: 'irobot.local',
@@ -36,8 +36,8 @@ test('starts the Bluetooth scan and shows what the robot detects', async ({ page
           paused: false,
           devices: running
             ? [
-                { id: 1, kind: 'dog', name: "Fresh 'n Rebel B.V.", rssi: -64, age: 1200 },
-                { id: 2, kind: 'unknown', name: '', rssi: -88, age: 3000 },
+                { id: 70001, kind: 'dog', name: "Fresh 'n Rebel B.V.", rssi: -64, age: 1200, model: 'accessory' },
+                { id: 70002, kind: 'unknown', name: '', rssi: -88, age: 3000, model: 'airtag' },
               ]
             : [],
         }),
@@ -69,6 +69,13 @@ test('starts the Bluetooth scan and shows what the robot detects', async ({ page
   await expect(page.getByRole('region', { name: 'Detected' }).getByRole('listitem')).toHaveCount(2);
 
   await page.reload();
-  await expect(page.getByText('Detected in the last scan')).toBeVisible();
+  await expect(page.getByText('Not live.')).toBeVisible();
   await expect(page.getByText("Tracking Fresh 'n Rebel B.V.")).toBeVisible();
+
+  await page.getByRole('button', { name: "Lock Fresh 'n Rebel B.V. as favourite" }).click();
+  await page.getByRole('button', { name: /^Lock AirTag \w{4} as favourite/ }).click();
+  await expect(page.getByText(/^Tracking AirTag/)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Reset list' }).click();
+  await expect(page.getByRole('region', { name: 'Detected' })).toBeHidden();
 });
