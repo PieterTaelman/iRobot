@@ -384,7 +384,7 @@ internal sealed class SimState
 
     public bool TagScanOn { get; set; }
 
-    /// <summary>The dog's tag walks from very close to far away and back in one minute.</summary>
+    /// <summary>The first tag walks from very close to far away and back in one minute.</summary>
     public object BuildTagScan(DateTimeOffset now)
     {
         var rssi = (int)(-72 + (22 * Math.Sin(now.ToUnixTimeSeconds() % 60 * Math.PI / 30)));
@@ -396,8 +396,8 @@ internal sealed class SimState
             devices = TagScanOn
                 ? new[]
                 {
-                    new { id = 100_001, kind = "dog", name = "Fresh 'n Rebel B.V.", rssi, age = 400, model = "accessory" },
-                    new { id = 100_002, kind = "unknown", name = string.Empty, rssi = -88, age = 2100, model = "airtag" },
+                    new { id = 100_001, kind = "named", name = "Fresh 'n Rebel B.V.", rssi, age = 400, model = "accessory", mac = "D4:12:AB:00:11:22", bat = 0, away = false },
+                    new { id = 100_002, kind = "unknown", name = string.Empty, rssi = -88, age = 2100, model = "airtag", mac = "E8:40:7C:5A:09:F1", bat = 2, away = true },
                 }
                 : [],
         };

@@ -155,13 +155,18 @@ export interface RobotScreenEvent {
 export interface DetectedTag {
   /** Stays the same until the tag changes its Bluetooth address. See `hasAddressId`. */
   id: number;
-  /** `unknown` as long as the tag did not tell its brand. */
-  kind: 'dog' | 'other' | 'unknown';
+  /** The brand, or empty as long as the tag did not tell it. */
   name: string;
   rssi: number;
   ageMs: number;
   /** Missing with robot software before 0.12.0. */
   model?: 'accessory' | 'airtag' | 'airpods' | 'apple' | null;
+  /** The Bluetooth address. This and the fields below are missing with robot software before 0.14.0. */
+  address?: string | null;
+  /** From 0 (full) to 3 (very low). */
+  battery?: number | null;
+  /** True when the tag says that it is not near the phone of its owner. */
+  away?: boolean | null;
 }
 
 export interface TagScan {

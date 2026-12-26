@@ -1,4 +1,4 @@
-/** From close to far. Bluetooth is too rough for meters: a wall or the dog itself also weakens the signal. */
+/** From close to far. Bluetooth is too rough for meters: a wall or a person also weakens the signal. */
 export const TAG_ZONES: readonly string[] = ['Very close', 'Close', 'Further', 'Far'];
 
 /** Weakest signal (dBm) that still counts as the first three zones. Estimates, to be replaced by measurements at home. */

@@ -290,11 +290,13 @@ export class RobotLink {
               problem: typeof msg['problem'] === 'string' ? msg['problem'] : null,
               devices: devices.map((d) => ({
                 id: Number(d['id']),
-                kind: d['kind'] as DetectedTag['kind'],
                 name: String(d['name'] ?? ''),
                 rssi: Number(d['rssi']),
                 ageMs: Number(d['age']),
                 model: (d['model'] as DetectedTag['model']) ?? null,
+                address: typeof d['mac'] === 'string' ? d['mac'] : null,
+                battery: typeof d['bat'] === 'number' ? d['bat'] : null,
+                away: typeof d['away'] === 'boolean' ? d['away'] : null,
               })),
             },
           });

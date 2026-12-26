@@ -1,12 +1,13 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { Dispatcher } from '@ngrx/signals/events';
 import { interval, map } from 'rxjs';
 import { ActiveRobotSession } from '../../../core/robot-link/active-robot-session';
 import { RobotLink } from '../../../core/robot-link/robot-link';
+import { TagDetailsSheet } from '../components/tag-details-sheet';
 import { RadarView } from '../../../shared/radar-view/radar-view';
-import { HeardTag, describeTag, hasAddressId } from '../data-access/detected-tags';
+import { describeTag, hasAddressId, modelName } from '../data-access/detected-tags';
 import { FavouriteTagStore } from '../data-access/favourite-tag-store';
 import { RadarStore } from '../data-access/radar-store';
 import { radarPageEvents } from '../data-access/radar.events';
@@ -24,7 +25,7 @@ const TREND_TEXTS: Record<TagTrend, string> = {
   steady: 'Not moving much',
 };
 
-/** The tag that the rings show: the favourite, or the dog's tag as long as there is no favourite. */
+/** The tag that the rings show: the favourite, or the strongest one as long as there is no favourite. */
 interface TrackedTag {
   name: string;
   rssi: number;
@@ -41,7 +42,7 @@ interface Headline {
 @Component({
   selector: 'irb-radar-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, RadarView],
+  imports: [RouterLink, RadarView, TagDetailsSheet],
   templateUrl: './radar-page.html',
 })
 export class RadarPage {
@@ -84,16 +85,14 @@ export class RadarPage {
     const tags = heard.map((tag) => {
       const ageMs = Math.max(0, this.now() - tag.heardAt);
       return {
-        id: tag.id,
+        ...tag,
         brand: tag.name,
         // Old robot software gives a tag without a name another number in the next scan.
         canLock: tag.name !== '' || hasAddressId(tag.id),
         isFavourite:
           favourite !== null && (favourite.unnamed ? tag.id === favourite.unnamed.id : tag.name === favourite.name),
-        isDog: tag.kind === 'dog',
         name: describeTag(tag),
-        hint: this.hint(tag),
-        rssi: tag.rssi,
+        hint: tag.name ? modelName(tag) : 'No brand name yet',
         zone: tagZone(tag.rssi),
         heard: ageMs < SIGNAL_LOST_MS,
         age: describeAge(ageMs),
@@ -102,13 +101,34 @@ export class RadarPage {
     return [...tags.filter((tag) => tag.isFavourite), ...tags.filter((tag) => !tag.isFavourite)];
   });
 
+  private readonly openedId = signal<number | null>(null);
+  /** The device whose details are open. It stays live, because it comes from the list. */
+  protected readonly opened = computed(() => {
+    const tag = this.detected().find((t) => t.id === this.openedId());
+    if (!tag) return null;
+    const reference = tag.isFavourite ? (this.favourite()?.rssiAtOneMeter ?? null) : null;
+    return {
+      ...tag,
+      kind: modelName(tag),
+      zoneName: this.zones[tag.zone],
+      live: this.listening() && tag.heard,
+      distance: reference === null ? null : describeDistance(tag.rssi, reference),
+      firstHeard: describeAge(this.now() - (tag.firstHeardAt ?? tag.heardAt)),
+    };
+  });
+
   private readonly samples = computed(() =>
     this.favourites.robotId() === this.session.activeRobot()?.id ? this.favourites.samples() : [],
   );
 
   private readonly tracked = computed<TrackedTag | null>(() => {
     const favourite = this.favourite();
-    if (!favourite) return this.detected().find((tag) => tag.isDog) ?? null;
+    if (!favourite) {
+      // A tag that told its brand goes first, because phones nearby are often stronger.
+      const heard = this.detected().filter((tag) => tag.heard);
+      const named = heard.filter((tag) => tag.brand !== '');
+      return (named.length > 0 ? named : heard).sort((a, b) => b.rssi - a.rssi)[0] ?? null;
+    }
     const last = this.samples().at(-1);
     if (!last) return this.detected().find((tag) => tag.isFavourite) ?? null;
     const ageMs = this.now() - last.at;
@@ -148,14 +168,13 @@ export class RadarPage {
     if (!scan) return this.silentHeadline();
     if (scan.problem) return { title: 'Bluetooth not started', detail: scan.problem };
     if (!scan.running)
-      return { title: 'Bluetooth is off', detail: `Tap Start to look for ${favourite ?? "the dog's tag"}.` };
+      return { title: 'Bluetooth is off', detail: `Tap Start to look for ${favourite ?? 'devices nearby'}.` };
     if (scan.paused) return { title: 'Paused', detail: 'Bluetooth waits while the robot moves or works.' };
     if (tag?.heard) return { title: this.zones[tag.zone], detail: `${tag.name} · ${tag.rssi} dBm · ${tag.age}` };
+    if (!favourite) return { title: 'Nothing nearby', detail: 'No device was heard in the last 30 seconds.' };
     return {
       title: 'No signal',
-      detail: tag
-        ? `${tag.name} · last heard ${tag.age} · ${this.zones[tag.zone]}`
-        : `${favourite ?? "The dog's tag"} was not heard yet.`,
+      detail: tag ? `${tag.name} · last heard ${tag.age} · ${this.zones[tag.zone]}` : `${favourite} was not heard yet.`,
     };
   });
 
@@ -173,6 +192,10 @@ export class RadarPage {
         ? radarPageEvents.favouriteReleased(robotId)
         : radarPageEvents.favouriteLocked({ robotId, name: tag.brand, tagId: tag.id, label: tag.name }),
     );
+  }
+
+  protected open(tag: { id: number } | null): void {
+    this.openedId.set(tag?.id ?? null);
   }
 
   protected resetList(): void {
@@ -198,16 +221,5 @@ export class RadarPage {
       return { title: 'Robot offline', detail: 'There is no connection to the robot.' };
     if (this.now() - this.openedAt < SILENT_MS) return { title: 'Connecting', detail: 'Waiting for the robot.' };
     return { title: 'No radar data', detail: 'The robot is offline or needs software 0.11.0 or newer. See Settings.' };
-  }
-
-  private hint(tag: HeardTag): string {
-    switch (tag.kind) {
-      case 'dog':
-        return "Dog's tag";
-      case 'other':
-        return 'Another tag';
-      default:
-        return hasAddressId(tag.id) ? 'No brand name yet' : 'Update the robot in Settings to lock it';
-    }
   }
 }

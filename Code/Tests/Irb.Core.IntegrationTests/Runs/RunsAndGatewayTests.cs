@@ -142,7 +142,15 @@ public sealed class RunsAndGatewayTests
             t = "tag",
             running = true,
             paused = false,
-            devices = new[] { new { id = 4, kind = "dog", name = "Fresh 'n Rebel B.V.", rssi = -64, age = 1200, model = "accessory" } },
+            devices = new object[]
+            {
+                new
+                {
+                    id = 4, kind = "named", name = "Fresh 'n Rebel B.V.", rssi = -64, age = 1200, model = "accessory",
+                    mac = "D4:12:AB:00:11:22", bat = 1, away = false,
+                },
+                new { id = 5, kind = "unknown", name = "", rssi = -80, age = 0 },
+            },
         }, ct);
         var tagEvent = await tagsReceived.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
         tagEvent.GetProperty("robotId").GetGuid().ShouldBe(robot.Id);
@@ -151,6 +159,13 @@ public sealed class RunsAndGatewayTests
         scan.GetProperty("devices")[0].GetProperty("name").GetString().ShouldBe("Fresh 'n Rebel B.V.");
         scan.GetProperty("devices")[0].GetProperty("ageMs").GetInt32().ShouldBe(1200);
         scan.GetProperty("devices")[0].GetProperty("model").GetString().ShouldBe("accessory");
+        scan.GetProperty("devices")[0].GetProperty("address").GetString().ShouldBe("D4:12:AB:00:11:22");
+        scan.GetProperty("devices")[0].GetProperty("battery").GetInt32().ShouldBe(1);
+        scan.GetProperty("devices")[0].GetProperty("away").GetBoolean().ShouldBeFalse();
+
+        // Older robot software does not send these, and the app must not show them as "full" or "nearby".
+        scan.GetProperty("devices")[1].GetProperty("battery").ValueKind.ShouldBe(JsonValueKind.Null);
+        scan.GetProperty("devices")[1].GetProperty("away").ValueKind.ShouldBe(JsonValueKind.Null);
 
         // Remote relay drive command reaches robot socket.
         var driveResp = await _client.PostAsJsonAsync(
