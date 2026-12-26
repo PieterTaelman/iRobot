@@ -1,6 +1,15 @@
 import { type } from '@ngrx/signals';
 import { eventGroup } from '@ngrx/signals/events';
 
+/** Points to a detected tag. */
+export interface TagRef {
+  id: number;
+  /** The brand, or empty as long as the tag did not tell it. */
+  name: string;
+  /** What to call it without a brand. */
+  label: string;
+}
+
 export const radarPageEvents = eventGroup({
   source: 'Radar Page',
   events: {
@@ -8,11 +17,12 @@ export const radarPageEvents = eventGroup({
     scanSwitched: type<boolean>(),
     /** Empties the list of detected tags. The payload is the robot ID. */
     listReset: type<string>(),
-    /** The radar follows this tag from now on. `name` is empty as long as the tag did not tell its brand. */
-    favouriteLocked: type<{ robotId: string; name: string; tagId: number; label: string }>(),
+    favouriteSwitched: type<{ robotId: string; tag: TagRef; on: boolean }>(),
+    /** The radar follows only this tag from now on, whether or not it is a favourite. */
+    tagTracked: type<{ robotId: string; tag: TagRef }>(),
     /** The payload is the robot ID. */
-    favouriteReleased: type<string>(),
-    favouriteCalibrated: type<{ robotId: string; rssiAtOneMeter: number }>(),
+    trackingStopped: type<string>(),
+    trackedCalibrated: type<{ robotId: string; rssiAtOneMeter: number }>(),
   },
 });
 
