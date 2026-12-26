@@ -85,14 +85,26 @@ app.UseCors();
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(15) });
 
 // In production the Angular build sits in wwwroot, so one container serves API and web app.
-app.UseStaticFiles();
+// The page names the files of its own version. A browser that keeps an old page asks for files that a release has removed
+// and shows an empty screen, so it must check for a new page every time.
+var webAppFiles = new StaticFileOptions
+{
+    OnPrepareResponse = file =>
+    {
+        if (file.File.Name == "index.html")
+        {
+            file.Context.Response.Headers.CacheControl = "no-cache";
+        }
+    },
+};
+app.UseStaticFiles(webAppFiles);
 
 app.Map(RobotWebSocketEndpoint.Path, RobotWebSocketEndpoint.HandleAsync);
 app.MapControllers();
 app.MapHub<RobotHub>(RobotHub.Path);
 app.MapDefaultEndpoints();
 
-app.MapFallbackToFile("index.html");
+app.MapFallbackToFile("index.html", webAppFiles);
 
 await app.RunAsync();
 
