@@ -51,7 +51,6 @@ test('shows dual single-axis joysticks on /remote without a pairing token input'
   await expect(page.getByRole('slider', { name: 'Speed' })).toBeVisible();
   await expect(page.getByRole('slider', { name: 'Steer' })).toBeVisible();
   await expect(page.getByLabel('Direct pairing token')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'STOP' })).toBeVisible();
 });
 
 test('turns /remote to landscape on an upright phone and keeps the sticks correct', async ({ page }) => {

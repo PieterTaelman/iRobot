@@ -207,7 +207,7 @@ Set home does not change saved maps. See [what a moved dock does to a map](../Do
 4. With Wi-Fi connected, check **Lowest** on **Tools** > **System**: confirm at least **120 KB** memory stays free.
 5. Clear floor, touch the red screen to verify the emergency stop in each way the robot can move: slow driving with the app
    sticks, on its way to the dock after **Dock** in the app, and cleaning after the **CLEAN** button on the robot. Repeat the
-   dock and CLEAN cases with **STOP** in the app.
+   dock case by touching a stick in the app, and the CLEAN case by moving one.
 6. Emergency stop while holding the app joystick: the robot must stay still. Hold **Hold to release** to release;
    it must only drive again after the joystick was let go.
 

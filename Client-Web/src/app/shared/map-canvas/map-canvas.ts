@@ -107,6 +107,13 @@ const FOLLOW_MARGIN_X = 0.18;
 const FOLLOW_MARGIN_Y = 0.22;
 const FOLLOW_EXTRA_MM = 1000;
 
+/** Pixels per millimetre. */
+const MIN_SCALE = 0.005;
+const MAX_SCALE = 1;
+const TAP_MOVE_PX = 8;
+const DOUBLE_TAP_MS = 350;
+const DOUBLE_TAP_PX = 40;
+
 /**
  * Theme-aware 2D architectural blueprint map canvas (dock at origin, +X forward, +Y left).
  * Renders work areas, numbered sequence badges, no-go zones, dashed transit channels,
@@ -163,11 +170,12 @@ export class MapCanvas implements AfterViewInit {
   private offsetX = 0;
   private offsetY = 0;
   private initialized = false;
-  private dragging = false;
+  /** Fingers (or the mouse) that hold the map now, with their last position. */
+  private readonly fingers = new Map<number, { x: number; y: number }>();
+  private tapping = false;
+  private lastTap: { x: number; y: number; time: number } | null = null;
   private startPx = 0;
   private startPy = 0;
-  private lastPx = 0;
-  private lastPy = 0;
   private rectStart: GeoPoint | null = null;
   private rectEnd: GeoPoint | null = null;
 
@@ -247,18 +255,24 @@ export class MapCanvas implements AfterViewInit {
 
   protected onPointerDown(event: PointerEvent): void {
     const pt = this.localPoint(event);
+    this.tryCapture(event.pointerId);
     if (this.drawMode() === 'rect') {
       this.rectStart = this.screenToWorld(pt.x, pt.y);
       this.rectEnd = this.rectStart;
-      this.tryCapture(event.pointerId);
       return;
     }
-    this.dragging = true;
-    this.startPx = pt.x;
-    this.startPy = pt.y;
-    this.lastPx = pt.x;
-    this.lastPy = pt.y;
-    this.tryCapture(event.pointerId);
+    if (event.isPrimary) {
+      // A first finger, so an older one that never reported its end (for example a phone call) is gone.
+      this.fingers.clear();
+    }
+    this.fingers.set(event.pointerId, pt);
+    if (this.fingers.size === 1) {
+      this.startPx = pt.x;
+      this.startPy = pt.y;
+      this.tapping = true;
+    } else {
+      this.tapping = false;
+    }
   }
 
   protected onPointerMove(event: PointerEvent): void {
@@ -268,13 +282,20 @@ export class MapCanvas implements AfterViewInit {
       this.render();
       return;
     }
-    if (!this.dragging) {
+    if (!this.fingers.has(event.pointerId)) {
       return;
     }
-    this.offsetX += pt.x - this.lastPx;
-    this.offsetY += pt.y - this.lastPy;
-    this.lastPx = pt.x;
-    this.lastPy = pt.y;
+    const before = this.grip();
+    this.fingers.set(event.pointerId, pt);
+    const after = this.grip();
+    if (Math.hypot(pt.x - this.startPx, pt.y - this.startPy) >= TAP_MOVE_PX) {
+      this.tapping = false;
+    }
+    this.offsetX += after.x - before.x;
+    this.offsetY += after.y - before.y;
+    if (before.spread > 0 && after.spread > 0) {
+      this.zoomAt(after.x, after.y, after.spread / before.spread);
+    }
     this.render();
   }
 
@@ -297,24 +318,53 @@ export class MapCanvas implements AfterViewInit {
       return;
     }
 
-    const moved = Math.hypot(pt.x - this.startPx, pt.y - this.startPy);
-    this.dragging = false;
-    if (moved < 8) {
-      const world = this.screenToWorld(pt.x, pt.y);
-      for (const area of this.workAreas()) {
-        if (this.pointInPoly(world, area.polygon)) {
-          this.areaSelected.emit(area.id);
-          return;
-        }
-      }
+    if (!this.fingers.delete(event.pointerId) || !this.tapping || event.type === 'pointercancel') {
+      return;
+    }
+    this.tapping = false;
+    this.onTap(pt, event.timeStamp);
+  }
+
+  private onTap(pt: { x: number; y: number }, time: number): void {
+    const previous = this.lastTap;
+    this.lastTap = { ...pt, time };
+    const world = this.screenToWorld(pt.x, pt.y);
+    const area = this.workAreas().find((a) => this.pointInPoly(world, a.polygon));
+    if (area) {
+      // The second tap of a double tap also counts, which undoes the choice of the first one.
+      this.areaSelected.emit(area.id);
+    }
+    if (
+      previous &&
+      time - previous.time < DOUBLE_TAP_MS &&
+      Math.hypot(pt.x - previous.x, pt.y - previous.y) < DOUBLE_TAP_PX
+    ) {
+      this.lastTap = null;
+      this.recenter();
     }
   }
 
   protected onWheel(event: WheelEvent): void {
     event.preventDefault();
-    const factor = event.deltaY < 0 ? 1.15 : 0.87;
-    this.scale = Math.max(0.01, Math.min(1.0, this.scale * factor));
+    const pt = this.stage.localPoint(event as unknown as PointerEvent, this.canvasRef().nativeElement);
+    this.zoomAt(pt.x, pt.y, event.deltaY < 0 ? 1.15 : 0.87);
     this.render();
+  }
+
+  /** Middle of the fingers on the map, and how far the first two are apart. */
+  private grip(): { x: number; y: number; spread: number } {
+    const [a, b] = [...this.fingers.values()];
+    return b
+      ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, spread: Math.hypot(a.x - b.x, a.y - b.y) }
+      : { ...a, spread: 0 };
+  }
+
+  /** Keeps the spot under the fingers or the mouse in place while zooming. */
+  private zoomAt(x: number, y: number, factor: number): void {
+    const scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, this.scale * factor));
+    this.offsetX = x - ((x - this.offsetX) * scale) / this.scale;
+    this.offsetY = y - ((y - this.offsetY) * scale) / this.scale;
+    this.scale = scale;
   }
 
   /** Zooms out when the robot drives towards the edge, so the whole recorded path stays visible. */
@@ -355,7 +405,7 @@ export class MapCanvas implements AfterViewInit {
     const isDark = typeof document !== 'undefined' && document.documentElement.classList.contains('app-dark');
     const pal = isDark ? DARK_PALETTE : LIGHT_PALETTE;
 
-    if (this.followPose() && !this.dragging) {
+    if (this.followPose() && this.fingers.size === 0) {
       this.keepRobotInView(width, height);
     }
 

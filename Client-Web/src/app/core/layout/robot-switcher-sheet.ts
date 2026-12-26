@@ -22,7 +22,7 @@ import { RobotsStore } from '../../features/robots/data-access/robots-store';
           type="button"
           aria-label="Close device switcher"
           class="absolute inset-0 cursor-pointer border-0 bg-slate-950/45"
-          [class.backdrop-blur-xs]="!stage.rotated()"
+          [class.backdrop-blur-xs]="stage.turn() === 0"
           (click)="closed.emit()"
         ></button>
 
