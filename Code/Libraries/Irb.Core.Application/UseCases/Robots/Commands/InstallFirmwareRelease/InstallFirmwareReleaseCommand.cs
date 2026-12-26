@@ -9,6 +9,7 @@ namespace Irb.Core.Application.UseCases.Robots.Commands.InstallFirmwareRelease;
 
 /// <summary>
 /// Sends the firmware that came with the server to the M5Stack. There is no version to choose: it is always the latest.
+/// A forgotten map recording is closed first, and a robot that is still busy gets some time to stand still.
 /// </summary>
 public sealed record InstallFirmwareReleaseCommand(Guid RobotId) : ICommand<Unit>;
 
@@ -23,9 +24,16 @@ public sealed class InstallFirmwareReleaseValidator : AbstractValidator<InstallF
 public sealed class InstallFirmwareReleaseHandler(
     IRobotRepository repository,
     IFirmwareReleaseSource releases,
-    IRobotFirmwareClient firmwareClient)
+    IRobotFirmwareClient firmwareClient,
+    IRobotStateCache stateCache,
+    IRobotGateway gateway,
+    TimeProvider timeProvider)
     : ICommandHandler<InstallFirmwareReleaseCommand, Unit>
 {
+    // Together about 30 seconds: remote control on the M5Stack only ends 10 seconds after the last movement.
+    public const int MaxAttempts = 11;
+    private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(3);
+
     public async ValueTask<Unit> Handle(InstallFirmwareReleaseCommand command, CancellationToken cancellationToken)
     {
         var robot = await repository.GetByIdAsync(command.RobotId, cancellationToken)
@@ -38,10 +46,47 @@ public sealed class InstallFirmwareReleaseHandler(
             throw new DomainException("The M5Stack already has the latest version.");
         }
 
-        var firmware = await firmwareClient.GetFirmwareAsync(robot, cancellationToken);
-        // Not the token of the request: locking the phone during the upload must not break it off. The client has its
-        // own time limit.
-        await firmwareClient.InstallAsync(robot, release.Image, release.Sign(firmware.Nonce), CancellationToken.None);
-        return Unit.Value;
+        // Not the token of the request: locking the phone must not break off the waiting or the upload. The attempts and
+        // the time limit of the client end it.
+        for (var attempt = 1; attempt <= MaxAttempts; attempt++)
+        {
+            if (attempt > 1)
+            {
+                await Task.Delay(RetryDelay, timeProvider, CancellationToken.None);
+            }
+
+            await MakeReadyAsync(robot.Id);
+            var firmware = await firmwareClient.GetFirmwareAsync(robot, CancellationToken.None);
+            var signature = release.Sign(firmware.Nonce);
+            if (await firmwareClient.InstallAsync(robot, release.Image, signature, CancellationToken.None))
+            {
+                return Unit.Value;
+            }
+        }
+
+        throw new DomainException("The robot is still moving. Install the update when it stands still.");
+    }
+
+    /// <summary>
+    /// Never stops a robot that drives, because someone may be counting on it. Only closes a recording that was left
+    /// open, which firmware before 0.14.1 does not do by itself.
+    /// </summary>
+    private async ValueTask MakeReadyAsync(Guid robotId)
+    {
+        var status = stateCache.GetStatus(robotId);
+        if (!status.Connected || status.Telemetry is not { } telemetry)
+        {
+            return;
+        }
+
+        if (telemetry.Run is not null)
+        {
+            throw new DomainException("The robot is cleaning. Install the update when it has finished.");
+        }
+
+        if (telemetry is { Recording: not null, LeftWheel: 0, RightWheel: 0 })
+        {
+            await gateway.SendMappingCommandAsync(robotId, "rec.cancel", null, null, CancellationToken.None);
+        }
     }
 }

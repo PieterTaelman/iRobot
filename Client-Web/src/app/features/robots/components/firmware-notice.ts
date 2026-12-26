@@ -9,7 +9,7 @@ import { FirmwareStatus } from './firmware-status';
 
 const HIDE_RESULT_MS = 8000;
 
-/** Announces a new version for the M5Stack on every page, with a button to install it. */
+/** Announces a new version for the M5Stack, with a button to install it, and shows the progress. */
 @Component({
   selector: 'irb-firmware-notice',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -25,7 +25,7 @@ const HIDE_RESULT_MS = 8000;
 })
 export class FirmwareNotice {
   readonly robotId = input.required<string>();
-  /** True on pages that show the same in a card of their own. */
+  /** Keeps asking for new versions, but shows nothing. */
   readonly muted = input(false);
 
   private readonly store = inject(FirmwareStore);

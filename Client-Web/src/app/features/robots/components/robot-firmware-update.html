@@ -1,9 +1,9 @@
-@if (release()?.version) {
+@if (release()?.version && !fileOnly()) {
   <section aria-label="Robot software" class="irb-card flex flex-col gap-3">
     <h2 class="m-0 text-sm font-bold text-irb-text">Robot software</h2>
     <irb-firmware-status [robotId]="robotId()" />
   </section>
-} @else if (release() && allowFile()) {
+} @else if (release() && !release()?.version && fileOnly()) {
   <!-- Only for a server without firmware: a file could also hold an older version. -->
   <form [formGroup]="form" (ngSubmit)="submit()" class="irb-card flex flex-col gap-3">
     <div class="text-sm font-bold text-irb-text">Update the M5Stack</div>

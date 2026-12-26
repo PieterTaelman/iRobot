@@ -2,6 +2,7 @@ using Irb.Core.Application.Common.Abstractions;
 using Irb.Core.Application.Repositories;
 using Irb.Core.Application.UseCases.Robots.Commands.InstallFirmwareRelease;
 using Irb.Core.Application.UseCases.Robots.Queries.GetRobotFirmwareRelease;
+using Irb.Core.Contracts.Remote;
 using Irb.Core.Contracts.Robots;
 using Irb.Core.Domain.Common;
 using Irb.Core.Domain.Robots;
@@ -17,12 +18,17 @@ public sealed class FirmwareReleaseUseCaseTests
     private readonly Mock<IRobotRepository> _robots = new();
     private readonly Mock<IFirmwareReleaseSource> _releases = new();
     private readonly Mock<IRobotFirmwareClient> _client = new();
+    private readonly Mock<IRobotStateCache> _state = new();
+    private readonly Mock<IRobotGateway> _gateway = new();
     // This robot runs 0.1.0.
     private readonly Robot _robot = RobotTestData.CreateRobot();
 
     [TestInitialize]
-    public void SetUp() =>
+    public void SetUp()
+    {
         _robots.Setup(x => x.GetByIdAsync(_robot.Id, It.IsAny<CancellationToken>())).ReturnsAsync(_robot);
+        SetTelemetry();
+    }
 
     [TestMethod]
     [DataRow("0.2.0", true)]
@@ -55,10 +61,7 @@ public sealed class FirmwareReleaseUseCaseTests
     {
         // Arrange
         using var request = new CancellationTokenSource();
-        var release = FirmwareTestData.CreateRelease("0.2.0");
-        _releases.Setup(x => x.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(release);
-        _client.Setup(x => x.GetFirmwareAsync(_robot, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new RobotFirmwareResponse("abc", "app0", true));
+        var release = SetUpNewerRelease(refusals: 0);
 
         // Act
         await CreateInstallHandler().Handle(new InstallFirmwareReleaseCommand(_robot.Id), request.Token);
@@ -67,6 +70,68 @@ public sealed class FirmwareReleaseUseCaseTests
         _client.Verify(
             x => x.InstallAsync(_robot, release.Image, release.Sign("abc"), CancellationToken.None),
             Times.Once);
+        _gateway.VerifyNoOtherCalls();
+    }
+
+    [TestMethod]
+    public async Task InstallReleaseHandler_ForgottenRecording_ClosesItAndInstalls()
+    {
+        SetUpNewerRelease(refusals: 0);
+        SetTelemetry(recording: new RobotLiveRecordingDto("boundary", 12, false));
+
+        await CreateInstallHandler().Handle(new InstallFirmwareReleaseCommand(_robot.Id), CancellationToken.None);
+
+        _gateway.Verify(
+            x => x.SendMappingCommandAsync(_robot.Id, "rec.cancel", null, null, CancellationToken.None), Times.Once);
+        VerifyUploads(1);
+    }
+
+    [TestMethod]
+    public async Task InstallReleaseHandler_RecordingWhileDriving_KeepsTheRecording()
+    {
+        SetUpNewerRelease(refusals: InstallFirmwareReleaseHandler.MaxAttempts);
+        SetTelemetry(recording: new RobotLiveRecordingDto("boundary", 12, false), wheels: 100);
+
+        await Should.ThrowAsync<DomainException>(() => CreateInstallHandler()
+            .Handle(new InstallFirmwareReleaseCommand(_robot.Id), CancellationToken.None).AsTask());
+
+        _gateway.VerifyNoOtherCalls();
+    }
+
+    [TestMethod]
+    public async Task InstallReleaseHandler_RobotBusyAtFirst_TriesAgain()
+    {
+        SetUpNewerRelease(refusals: 2);
+
+        await CreateInstallHandler().Handle(new InstallFirmwareReleaseCommand(_robot.Id), CancellationToken.None);
+
+        VerifyUploads(3);
+    }
+
+    [TestMethod]
+    public async Task InstallReleaseHandler_RobotKeepsMoving_GivesUpWithTheReason()
+    {
+        SetUpNewerRelease(refusals: InstallFirmwareReleaseHandler.MaxAttempts);
+
+        var exception = await Should.ThrowAsync<DomainException>(() => CreateInstallHandler()
+            .Handle(new InstallFirmwareReleaseCommand(_robot.Id), CancellationToken.None).AsTask());
+
+        exception.Message.ShouldContain("still moving");
+        VerifyUploads(InstallFirmwareReleaseHandler.MaxAttempts);
+    }
+
+    [TestMethod]
+    public async Task InstallReleaseHandler_RobotCleans_DoesNotDisturbIt()
+    {
+        SetUpNewerRelease(refusals: 0);
+        SetTelemetry(run: new RobotLiveRunDto(Guid.CreateVersion7(), "running", 1, 10, 0, 0, 0));
+
+        var exception = await Should.ThrowAsync<DomainException>(() => CreateInstallHandler()
+            .Handle(new InstallFirmwareReleaseCommand(_robot.Id), CancellationToken.None).AsTask());
+
+        exception.Message.ShouldContain("cleaning");
+        VerifyUploads(0);
+        _gateway.VerifyNoOtherCalls();
     }
 
     [TestMethod]
@@ -103,5 +168,36 @@ public sealed class FirmwareReleaseUseCaseTests
     }
 
     private InstallFirmwareReleaseHandler CreateInstallHandler() =>
-        new(_robots.Object, _releases.Object, _client.Object);
+        new(
+            _robots.Object,
+            _releases.Object,
+            _client.Object,
+            _state.Object,
+            _gateway.Object,
+            new InstantTimeProvider());
+
+    /// <summary>The M5Stack says "busy" this many times before it takes the update.</summary>
+    private FirmwareRelease SetUpNewerRelease(int refusals)
+    {
+        var release = FirmwareTestData.CreateRelease("0.2.0");
+        _releases.Setup(x => x.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(release);
+        _client.Setup(x => x.GetFirmwareAsync(_robot, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RobotFirmwareResponse("abc", "app0", true));
+        _client.Setup(x => x.InstallAsync(
+                _robot, It.IsAny<FirmwareImage>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => refusals-- <= 0);
+        return release;
+    }
+
+    private void SetTelemetry(RobotLiveRunDto? run = null, RobotLiveRecordingDto? recording = null, int wheels = 0)
+    {
+        var telemetry = new RobotTelemetryDto(
+            0, 0, 0, wheels, wheels, 90, "passive", 0, 0, 0, run, recording, RobotTestData.FixedNow);
+        _state.Setup(x => x.GetStatus(_robot.Id)).Returns(
+            new RobotStatusResponse(_robot.Id, true, "0.1.0", null, null, null, telemetry));
+    }
+
+    private void VerifyUploads(int count) => _client.Verify(
+        x => x.InstallAsync(_robot, It.IsAny<FirmwareImage>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+        Times.Exactly(count));
 }

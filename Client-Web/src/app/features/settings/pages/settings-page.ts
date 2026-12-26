@@ -26,7 +26,7 @@ import { ThemePreference, TurnSensitivity } from '../data-access/settings.models
       </div>
 
       @if (session.activeRobot(); as bot) {
-        <irb-robot-firmware-update [robotId]="bot.id" [allowFile]="false" />
+        <irb-robot-firmware-update [robotId]="bot.id" />
       }
 
       <!-- Direct LAN connection & pairing token -->

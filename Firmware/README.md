@@ -133,8 +133,11 @@ the file and sends it. No computer is needed.
 
 - The app only installs the latest version, which contains all earlier changes.
 - Raise `kFirmwareVersion` with every firmware change, or nobody sees the update. CI checks this.
-- The cross (**Later**) hides the notice until there is a newer version. **Settings** > **Robot software** and the robot
-  page keep the button.
+- The button is on **Home** and under **Settings** > **Robot software**, not on pages where someone may be driving or
+  mapping. After **Install** the app goes to Home, which shows the progress. During a cleaning run Home hides it.
+- The server first closes a map recording that was left open. When the robot is still busy it tries again for about 30
+  seconds. It never stops a robot that drives: then the app asks to install when the robot stands still.
+- The cross (**Later**) hides the notice until there is a newer version. **Settings** keeps the button.
 - Locking the phone does not stop the update.
 
 When the server has no firmware, the robot page asks for a file instead:

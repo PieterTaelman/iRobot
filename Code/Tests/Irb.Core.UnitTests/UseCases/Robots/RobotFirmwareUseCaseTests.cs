@@ -24,6 +24,11 @@ public sealed class RobotFirmwareUseCaseTests
     public void SetUp() =>
         _robots.Setup(x => x.GetByIdAsync(_robot.Id, It.IsAny<CancellationToken>())).ReturnsAsync(_robot);
 
+    private void SetUpAnswer(bool accepted) => _client
+        .Setup(x => x.InstallAsync(
+            _robot, It.IsAny<FirmwareImage>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        .ReturnsAsync(accepted);
+
     [TestMethod]
     public async Task GetRobotFirmwareHandler_KnownRobot_ReturnsAnswerOfTheRobot()
     {
@@ -54,6 +59,7 @@ public sealed class RobotFirmwareUseCaseTests
         // Arrange
         var bytes = FirmwareTestData.CreateImage();
         var hash = FirmwareTestData.Hash(bytes);
+        SetUpAnswer(accepted: true);
         var handler = new InstallRobotFirmwareHandler(_robots.Object, _client.Object);
 
         // Act
@@ -67,6 +73,22 @@ public sealed class RobotFirmwareUseCaseTests
                 Signature,
                 It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [TestMethod]
+    public async Task InstallRobotFirmwareHandler_RobotBusy_ThrowsWithTheReason()
+    {
+        var bytes = FirmwareTestData.CreateImage();
+        SetUpAnswer(accepted: false);
+        var handler = new InstallRobotFirmwareHandler(_robots.Object, _client.Object);
+
+        var exception = await Should.ThrowAsync<DomainException>(() => handler
+            .Handle(
+                new InstallRobotFirmwareCommand(_robot.Id, bytes, FirmwareTestData.Hash(bytes), Signature),
+                CancellationToken.None)
+            .AsTask());
+
+        exception.Message.ShouldContain("moving or busy");
     }
 
     [TestMethod]

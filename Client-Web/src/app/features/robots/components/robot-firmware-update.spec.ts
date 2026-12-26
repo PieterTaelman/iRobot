@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
 import { Subject, of } from 'rxjs';
 import { FirmwareUpdater } from '../data-access/firmware-updater';
 import { FirmwareProgress, FirmwareRelease } from '../data-access/firmware.models';
@@ -21,13 +22,17 @@ describe('RobotFirmwareUpdate', () => {
     installRelease = vi.fn().mockReturnValue(progress);
     release = { version: null, installedVersion: '0.9.1', updateAvailable: false };
     TestBed.configureTestingModule({
-      providers: [{ provide: FirmwareUpdater, useValue: { update, installRelease, getRelease: () => of(release) } }],
+      providers: [
+        { provide: FirmwareUpdater, useValue: { update, installRelease, getRelease: () => of(release) } },
+        { provide: Router, useValue: { navigateByUrl: vi.fn() } },
+      ],
     });
   });
 
-  function open(): void {
+  function open(fileOnly = true): void {
     fixture = TestBed.createComponent(RobotFirmwareUpdate);
     fixture.componentRef.setInput('robotId', 'bot-1');
+    fixture.componentRef.setInput('fileOnly', fileOnly);
     fixture.detectChanges();
   }
 
@@ -76,7 +81,7 @@ describe('RobotFirmwareUpdate', () => {
 
   it('installs the version from the server without a file or password', () => {
     release = { version: '0.10.0', installedVersion: '0.9.1', updateAvailable: true };
-    open();
+    open(false);
     expect(element().querySelector('#firmware-file')).toBeNull();
 
     (element().querySelector('button') as HTMLButtonElement).click();
@@ -86,16 +91,21 @@ describe('RobotFirmwareUpdate', () => {
 
   it('offers nothing when the robot has the latest version', () => {
     release = { version: '0.9.1', installedVersion: '0.9.1', updateAvailable: false };
-    open();
+    open(false);
 
     expect(element().textContent).toContain('Up to date');
     expect(element().querySelector('button')).toBeNull();
   });
 
   it('does not ask for a file on the settings page', () => {
+    open(false);
+
+    expect(element().textContent).toBe('');
+  });
+
+  it('leaves the version from the server to Home and the settings on the robot page', () => {
+    release = { version: '0.10.0', installedVersion: '0.9.1', updateAvailable: true };
     open();
-    fixture.componentRef.setInput('allowFile', false);
-    fixture.detectChanges();
 
     expect(element().textContent).toBe('');
   });

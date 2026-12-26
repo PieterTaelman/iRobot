@@ -7,7 +7,7 @@ import { FirmwareStore } from '../data-access/firmware-store';
 import { firmwarePageEvents } from '../data-access/firmware.events';
 import { FirmwareStatus } from './firmware-status';
 
-/** Updates the M5Stack to the version on the server, or from a file when the server has none. */
+/** Card to update the M5Stack to the version on the server, or a form to use a file when the server has none. */
 @Component({
   selector: 'irb-robot-firmware-update',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -16,8 +16,8 @@ import { FirmwareStatus } from './firmware-status';
 })
 export class RobotFirmwareUpdate {
   readonly robotId = input.required<string>();
-  /** Offers to choose a file when the server has no firmware. */
-  readonly allowFile = input(true);
+  /** Shows only the form for a file. The version from the server is installed from Home or the settings. */
+  readonly fileOnly = input(false);
 
   private readonly store = inject(FirmwareStore);
   private readonly dispatch = injectDispatch(firmwarePageEvents);

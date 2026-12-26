@@ -1,6 +1,7 @@
 using FluentValidation;
 using Irb.Core.Application.Common.Abstractions;
 using Irb.Core.Application.Repositories;
+using Irb.Core.Domain.Common;
 using Irb.Core.Domain.Robots;
 using Mediator;
 
@@ -38,7 +39,12 @@ public sealed class InstallRobotFirmwareHandler(IRobotRepository repository, IRo
             ?? throw new KeyNotFoundException($"Robot '{command.RobotId}' was not found.");
 
         var image = FirmwareImage.Create(command.Image, command.Sha256);
-        await firmwareClient.InstallAsync(robot, image, command.Signature, cancellationToken);
+        if (!await firmwareClient.InstallAsync(robot, image, command.Signature, cancellationToken))
+        {
+            throw new DomainException(
+                "The M5Stack refused the update: the robot is moving or busy. Let it stand still and try again.");
+        }
+
         return Unit.Value;
     }
 }

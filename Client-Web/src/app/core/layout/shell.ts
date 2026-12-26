@@ -39,10 +39,10 @@ export class Shell implements OnInit {
 
   protected readonly switcherOpen = signal(false);
   protected readonly isFullscreen = signal(false);
-  /** The robot page and the settings have their own card for updates. */
-  protected readonly hasUpdateCard = signal(false);
-  /** Over the map instead of above it, so the buttons at the bottom stay in view. */
-  protected readonly floatingNotice = signal(false);
+  /** Only Home announces an update. On other pages, like the maps, someone may be busy with the robot. */
+  private readonly announcesUpdates = signal(false);
+  private readonly isCleaning = computed(() => !!this.link.latestTelemetry()?.run);
+  protected readonly muteUpdates = computed(() => !this.announcesUpdates() || this.isCleaning());
   /** Keeps an update findable after "Later". */
   protected readonly updateWaiting = computed(() => {
     const robot = this.session.activeRobot();
@@ -100,8 +100,7 @@ export class Shell implements OnInit {
       current = current.firstChild;
     }
     this.isFullscreen.set(current.snapshot.data['fullscreen'] === true);
-    this.floatingNotice.set(current.snapshot.data['floatingNotice'] === true);
-    this.hasUpdateCard.set(current.snapshot.data['updateCard'] === true);
+    this.announcesUpdates.set(current.snapshot.data['updateNotice'] === true);
     this.stage.setLandscapePage(current.snapshot.data['landscape'] === true);
   }
 }
