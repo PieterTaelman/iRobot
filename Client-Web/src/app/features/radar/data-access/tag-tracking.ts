@@ -7,6 +7,15 @@ export interface TagSample {
   rssi: number;
 }
 
+export interface FavouriteTag {
+  /** The brand the tag tells, or empty. */
+  name: string;
+  /** Signal strength at 1 meter, or null while it was not calibrated. */
+  rssiAtOneMeter: number | null;
+  /** Only until the tag tells its brand: the number of its address, and what to call it. */
+  unnamed?: { id: number; label: string };
+}
+
 export type TagTrend = 'closer' | 'away' | 'steady';
 
 export const TRACK_MS = 120_000;
@@ -23,15 +32,17 @@ const average = (samples: readonly TagSample[]): number =>
   samples.reduce((sum, sample) => sum + sample.rssi, 0) / samples.length;
 
 /**
- * Finds the favourite by its name, because the Bluetooth address of a tag changes all the time.
+ * Finds the favourite by its name, because the Bluetooth address of a tag changes all the time. Without a name there is
+ * only the address, which works until it changes.
  * Of two tags with the same name it stays with the one it followed, as long as that one is heard.
  */
 export function findFavourite(
   devices: readonly DetectedTag[],
-  name: string,
+  favourite: FavouriteTag,
   followedId: number | null,
 ): DetectedTag | null {
-  const candidates = devices.filter((tag) => tag.name === name);
+  if (favourite.unnamed) return devices.find((tag) => tag.id === favourite.unnamed?.id) ?? null;
+  const candidates = devices.filter((tag) => tag.name === favourite.name);
   const followed = candidates.find((tag) => tag.id === followedId && tag.ageMs < COMPARE_MS);
   return followed ?? candidates.sort((a, b) => a.ageMs - b.ageMs)[0] ?? null;
 }

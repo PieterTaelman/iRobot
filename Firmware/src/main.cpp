@@ -640,6 +640,15 @@ void handleInboundMessage(const std::string& json) {
     }
 }
 
+const char* modelName(tag::Model model) {
+    switch (model) {
+        case tag::Model::AppleDevice: return "apple";
+        case tag::Model::AirTag: return "airtag";
+        case tag::Model::AirPods: return "airpods";
+        default: return "accessory";
+    }
+}
+
 // Also sent while Bluetooth is off, so the app can tell "off" from firmware that does not know this message.
 void publishTagScan(uint32_t now) {
     const tag::View view = g_tag.view();
@@ -654,7 +663,7 @@ void publishTagScan(uint32_t now) {
                                                               : "unknown";
         // The Bluetooth task can hear a tag just after `now` was read.
         const uint32_t age = std::max<int32_t>(0, static_cast<int32_t>(now - n.lastSeenMs));
-        t.devices.push_back({n.id, kind, n.brand, n.rssi, age});
+        t.devices.push_back({n.id, kind, n.brand, n.rssi, age, modelName(n.model)});
     }
     enqueueOutbound(proto::encodeTagScan(t));
 }

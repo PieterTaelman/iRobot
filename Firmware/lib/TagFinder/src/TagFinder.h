@@ -23,6 +23,12 @@ enum class Frame : uint8_t { None, Short, Long };
 /// `data` is the manufacturer data of an advertisement, starting with the company number.
 Frame findMyFrame(const uint8_t* data, size_t len);
 
+/// What sends the message. Apple writes this in two bits of the status byte, see AirGuard (github.com/seemoo-lab/AirGuard).
+enum class Model : uint8_t { AppleDevice = 0, AirTag = 1, Accessory = 2, AirPods = 3 };
+
+/// Only for data that findMyFrame() accepts. A message without a status byte counts as an accessory, like the dog's tag.
+Model findMyModel(const uint8_t* data, size_t len);
+
 /// True for the brand text of the tag, "Fresh 'n Rebel B.V." with zero bytes behind it.
 bool isRebelBrand(const std::string& brand);
 
@@ -36,7 +42,8 @@ enum class CheckResult : uint8_t { Ours, Other, Failed };
 
 /// One tag that was heard, for the list in the app.
 struct Nearby {
-    uint32_t id = 0;  // stays the same until the tag changes its address
+    uint32_t id = 0;  // made from the address, so it stays the same until the tag changes its address
+    Model model = Model::Accessory;
     Verdict verdict = Verdict::Unknown;
     char brand[24] = "";  // empty while the tag did not tell it
     int rssi = 0;         // smoothed, because single measurements jump up and down
@@ -45,7 +52,7 @@ struct Nearby {
 
 class Tracker {
 public:
-    static constexpr size_t kMaxNearby = 6;
+    static constexpr size_t kMaxNearby = 10;
     /// Other tags leave the list after this time. Our own tag stays, so the app can tell when it was last heard.
     static constexpr uint32_t kNearbyMs = 30000;
     /// After a longer silence the smoothing starts again, because the tag may have moved.
@@ -57,12 +64,23 @@ public:
     /// its owner's phone a tag can keep the same address for a whole day.
     static constexpr uint32_t kRetryMs = 30000;
     static constexpr uint8_t kMaxDoublings = 5;
+    /// A tag that came this much closer (dB) after a failed attempt is tried again after a short wait.
+    static constexpr int kCloserDb = 10;
+    static constexpr uint32_t kCloserRetryMs = 5000;
     static constexpr uint32_t kForgetMs = 30UL * 60UL * 1000UL;
 
     /// Call for every Find My advertisement. Returns the verdict on this address so far.
-    Verdict seen(uint64_t address, int rssi, uint32_t nowMs);
+    Verdict seen(uint64_t address, int rssi, uint32_t nowMs, Model model = Model::Accessory);
 
-    /// Gives the strongest address that must be asked for its brand now, or false when there is none.
+    /// Starts counting again, but keeps the brands. So a tag has its name at once in the next scan.
+    void newScan();
+
+    /// The number the app uses for this address. It fits a signed 32-bit number and is always above 65535, so the app
+    /// can tell it from the counters 1, 2, 3 of older firmware.
+    static uint32_t idOf(uint64_t address);
+
+    /// Gives the address that must be asked for its brand now, or false when there is none. The strongest accessory goes
+    /// first: iPhones and the like never tell a brand, and every attempt stops the scan for a while.
     bool nextToCheck(uint32_t nowMs, uint64_t& address) const;
 
     /// Call after every attempt to read a brand.
@@ -71,7 +89,7 @@ public:
     /// Fills the list with our own tag first and then the strongest others. Returns how many there are.
     size_t nearby(uint32_t nowMs, std::array<Nearby, kMaxNearby>& out) const;
 
-    /// How many different addresses turned out to be our tag. More than one means it was found again after a change.
+    /// How many different addresses turned out to be our tag since newScan(). More than one means it was found again after a change.
     uint32_t recognised() const { return recognised_; }
 
     size_t known() const { return known_.size(); }
@@ -84,18 +102,20 @@ private:
         uint8_t attempts;
         uint32_t lastSeenMs;
         uint32_t lastAttemptMs;
-        uint32_t id;
+        Model model;
+        int attemptRssi;
+        bool counted;  // our tag, and already part of recognised_
         float smoothRssi;
         std::string brand;
     };
 
     Known* find(uint64_t address);
-    static uint32_t retryWaitMs(uint8_t attempts);
+    static bool mayAsk(const Known& k, uint32_t nowMs);
+    void count(Known& k);
     void makeRoom(uint32_t nowMs);
 
     std::vector<Known> known_;
     uint32_t recognised_ = 0;
-    uint32_t lastId_ = 0;
 };
 
 /// Counts how often each signal strength was measured in one place.

@@ -11,6 +11,10 @@ Frame findMyFrame(const uint8_t* data, size_t len) {
     return data[3] >= 0x19 ? Frame::Long : Frame::Short;
 }
 
+Model findMyModel(const uint8_t* data, size_t len) {
+    return len < 5 ? Model::Accessory : static_cast<Model>((data[4] >> 4) & 0x03);
+}
+
 bool isRebelBrand(const std::string& brand) {
     // The apostrophe in the brand is a special character, so only the plain words are compared.
     return brand.rfind("Fresh", 0) == 0 && brand.find("Rebel") != std::string::npos;
@@ -35,8 +39,30 @@ Tracker::Known* Tracker::find(uint64_t address) {
     return it == known_.end() ? nullptr : &*it;
 }
 
-uint32_t Tracker::retryWaitMs(uint8_t attempts) {
-    return attempts == 0 ? 0 : kRetryMs << std::min<int>(attempts - 1, kMaxDoublings);
+uint32_t Tracker::idOf(uint64_t address) {
+    // Multiplying spreads the address over the high bits, and 31 of them are kept.
+    return static_cast<uint32_t>((address * 0x9E3779B97F4A7C15ULL) >> 33) | 0x10000U;
+}
+
+bool Tracker::mayAsk(const Known& k, uint32_t nowMs) {
+    if (k.attempts == 0) return true;
+    const uint32_t waited = nowMs - k.lastAttemptMs;
+    if (k.rssi >= k.attemptRssi + kCloserDb && waited >= kCloserRetryMs) return true;
+    return waited >= kRetryMs << std::min<int>(k.attempts - 1, kMaxDoublings);
+}
+
+void Tracker::count(Known& k) {
+    if (k.counted) return;
+    k.counted = true;
+    ++recognised_;
+}
+
+void Tracker::newScan() {
+    recognised_ = 0;
+    for (Known& k : known_) {
+        k.counted = false;
+        k.attempts = 0;
+    }
 }
 
 void Tracker::makeRoom(uint32_t nowMs) {
@@ -49,15 +75,16 @@ void Tracker::makeRoom(uint32_t nowMs) {
     }));
 }
 
-Verdict Tracker::seen(uint64_t address, int rssi, uint32_t nowMs) {
+Verdict Tracker::seen(uint64_t address, int rssi, uint32_t nowMs, Model model) {
     if (Known* k = find(address)) {
         k->rssi = rssi;
         k->smoothRssi = nowMs - k->lastSeenMs > kSmoothMs ? rssi : k->smoothRssi + 0.3f * (rssi - k->smoothRssi);
         k->lastSeenMs = nowMs;
+        if (k->verdict == Verdict::Ours) count(*k);
         return k->verdict;
     }
     makeRoom(nowMs);
-    known_.push_back({address, Verdict::Unknown, rssi, 0, nowMs, nowMs, ++lastId_, static_cast<float>(rssi), {}});
+    known_.push_back({address, Verdict::Unknown, rssi, 0, nowMs, nowMs, model, rssi, false, static_cast<float>(rssi), {}});
     return Verdict::Unknown;
 }
 
@@ -68,8 +95,10 @@ bool Tracker::nextToCheck(uint32_t nowMs, uint64_t& address) const {
     for (const Known& k : known_) {
         if (k.verdict != Verdict::Unknown || k.rssi < kMinCheckRssi) continue;
         if (nowMs - k.lastSeenMs > kFreshMs) continue;
-        if (k.attempts > 0 && nowMs - k.lastAttemptMs < retryWaitMs(k.attempts)) continue;
-        if (best == nullptr || k.rssi > best->rssi) best = &k;
+        if (!mayAsk(k, nowMs)) continue;
+        const bool accessory = k.model == Model::Accessory;
+        const bool bestAccessory = best != nullptr && best->model == Model::Accessory;
+        if (best == nullptr || (accessory == bestAccessory ? k.rssi > best->rssi : accessory)) best = &k;
     }
     if (best == nullptr) return false;
     address = best->address;
@@ -80,9 +109,10 @@ void Tracker::checked(uint64_t address, CheckResult result, uint32_t nowMs, cons
     Known* k = find(address);
     if (k == nullptr) return;
     k->lastAttemptMs = nowMs;
+    k->attemptRssi = k->rssi;
     if (k->attempts <= kMaxDoublings) ++k->attempts;
     if (result == CheckResult::Failed) return;
-    if (result == CheckResult::Ours && k->verdict != Verdict::Ours) ++recognised_;
+    if (result == CheckResult::Ours) count(*k);
     k->verdict = result == CheckResult::Ours ? Verdict::Ours : Verdict::Other;
     k->brand = readableBrand(brand);
 }
@@ -105,7 +135,8 @@ size_t Tracker::nearby(uint32_t nowMs, std::array<Nearby, kMaxNearby>& out) cons
     for (size_t i = 0; i < count; ++i) {
         const Known& k = *list[i];
         Nearby& n = out[i];
-        n.id = k.id;
+        n.id = idOf(k.address);
+        n.model = k.model;
         n.verdict = k.verdict;
         n.rssi = static_cast<int>(std::lround(k.smoothRssi));
         n.lastSeenMs = k.lastSeenMs;

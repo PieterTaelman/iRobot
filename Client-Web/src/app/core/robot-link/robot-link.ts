@@ -294,6 +294,7 @@ export class RobotLink {
                 name: String(d['name'] ?? ''),
                 rssi: Number(d['rssi']),
                 ageMs: Number(d['age']),
+                model: (d['model'] as DetectedTag['model']) ?? null,
               })),
             },
           });

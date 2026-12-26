@@ -201,11 +201,11 @@ void test_protocol_tag_scan() {
     TEST_ASSERT_EQUAL_STRING("{\"t\":\"tag\",\"running\":false,\"paused\":false,\"devices\":[]}",
                              proto::encodeTagScan(scan).c_str());
     scan.running = true;
-    scan.devices = {{4, "dog", "Fresh 'n Rebel B.V.", -64, 1200}, {5, "unknown", "", -80, 0}};
+    scan.devices = {{4, "dog", "Fresh 'n Rebel B.V.", -64, 1200, "accessory"}, {5, "unknown", "", -80, 0, "airtag"}};
     TEST_ASSERT_EQUAL_STRING(
         "{\"t\":\"tag\",\"running\":true,\"paused\":false,\"devices\":["
-        "{\"id\":4,\"kind\":\"dog\",\"name\":\"Fresh 'n Rebel B.V.\",\"rssi\":-64,\"age\":1200},"
-        "{\"id\":5,\"kind\":\"unknown\",\"name\":\"\",\"rssi\":-80,\"age\":0}]}",
+        "{\"id\":4,\"kind\":\"dog\",\"name\":\"Fresh 'n Rebel B.V.\",\"rssi\":-64,\"age\":1200,\"model\":\"accessory\"},"
+        "{\"id\":5,\"kind\":\"unknown\",\"name\":\"\",\"rssi\":-80,\"age\":0,\"model\":\"airtag\"}]}",
         proto::encodeTagScan(scan).c_str());
 }
 

@@ -20,6 +20,7 @@ constexpr uint32_t kMinFreeHeap = 50 * 1024;
 struct Sighting {
     uint64_t address;
     int8_t rssi;
+    tag::Model model;
 };
 
 QueueHandle_t g_sightings = nullptr;
@@ -30,8 +31,10 @@ class ScanCallbacks : public NimBLEScanCallbacks {
         // Find My tags use random addresses, so the other kind is never the tag.
         if (!device->haveManufacturerData() || device->getAddressType() != BLE_ADDR_RANDOM) return;
         const std::string data = device->getManufacturerData();
-        if (tag::findMyFrame(reinterpret_cast<const uint8_t*>(data.data()), data.size()) == tag::Frame::None) return;
-        const Sighting s{static_cast<uint64_t>(device->getAddress()), device->getRSSI()};
+        const auto* bytes = reinterpret_cast<const uint8_t*>(data.data());
+        if (tag::findMyFrame(bytes, data.size()) == tag::Frame::None) return;
+        const Sighting s{static_cast<uint64_t>(device->getAddress()), device->getRSSI(),
+                         tag::findMyModel(bytes, data.size())};
         xQueueSend(g_sightings, &s, 0);
     }
 };
@@ -115,7 +118,7 @@ void TagScanner::run() {
             wanted_ = false;
         }
         if (clear_.exchange(false)) {
-            tracker_ = {};
+            tracker_.newScan();
             inside_.clear();
             outside_.clear();
             work_ = {};
@@ -142,7 +145,9 @@ void TagScanner::readSightings() {
     Sighting s;
     while (xQueueReceive(g_sightings, &s, 0) == pdTRUE) {
         const uint32_t now = millis();
-        if (tracker_.seen(s.address, s.rssi, now) != tag::Verdict::Ours) continue;
+        const uint32_t before = tracker_.recognised();
+        if (tracker_.seen(s.address, s.rssi, now, s.model) != tag::Verdict::Ours) continue;
+        if (tracker_.recognised() != before) work_.newAddressMs = now;
         work_.haveSignal = true;
         work_.rssi = s.rssi;
         work_.signalMs = now;
