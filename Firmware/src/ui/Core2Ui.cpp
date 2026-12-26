@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
+#include <iterator>
 
 #include "fonts/Large.h"
 #include "fonts/Medium.h"
@@ -19,42 +20,47 @@ namespace {
 
 constexpr uint32_t kUsbPortOffMs = 4000;
 
-// The light colors of the web app (Client-Web/src/styles.css), as RGB888.
-constexpr uint32_t kBackground = 0xF3F5F8u;
-constexpr uint32_t kPanel = 0xFFFFFFu;
-constexpr uint32_t kSubtle = 0xEDF0F5u;
-constexpr uint32_t kStrong = 0xD4DCE6u;
-constexpr uint32_t kText = 0x1C2128u;
-constexpr uint32_t kMuted = 0x667080u;
-constexpr uint32_t kAccent = 0xF16622u;
-constexpr uint32_t kAccentPressed = 0xD95314u;
-constexpr uint32_t kCharcoal = 0x35393Fu;
-constexpr uint32_t kCharcoalPressed = 0x667080u;
-constexpr uint32_t kOk = 0x10B981u;
+// The dark colors of the web app (Client-Web/src/styles.css) on a black page, as RGB888.
+constexpr uint32_t kBackground = 0x000000u;
+constexpr uint32_t kPanel = 0x1A2028u;
+constexpr uint32_t kSubtle = 0x242C37u;
+constexpr uint32_t kDivider = 0x252D38u;
+constexpr uint32_t kStrong = 0x3A4452u;
+constexpr uint32_t kText = 0xE6EAF0u;
+constexpr uint32_t kMuted = 0x9AA5B4u;
+constexpr uint32_t kAccent = 0xFF7A38u;
+constexpr uint32_t kAccentPressed = 0xF16622u;
+constexpr uint32_t kCharcoal = 0x2C333Du;
+constexpr uint32_t kCharcoalPressed = 0x4A5666u;
+constexpr uint32_t kOk = 0x34D399u;
 constexpr uint32_t kDanger = 0xE53935u;
-constexpr uint32_t kDangerSoft = 0xFDECEAu;
+constexpr uint32_t kDangerText = 0xFF7875u;
+constexpr uint32_t kDangerSoft = 0x3B1D1Du;
 constexpr uint32_t kWhite = 0xFFFFFFu;
 
 constexpr Rect kScreen{0, 0, 320, 240};
 constexpr Rect kTabBar{6, 4, 308, 36};
 constexpr Rect kPreviousArrow{8, 46, 48, 34};
 constexpr Rect kNextArrow{264, 46, 48, 34};
-constexpr Rect kCard{8, 88, 304, 88};
-constexpr Rect kSmallCard{8, 86, 304, 44};
-constexpr Rect kBatteryCard{8, 88, 118, 68};
-constexpr Rect kLinkCard{134, 88, 178, 68};
-constexpr Rect kBatteryBar{18, 127, 98, 8};
+constexpr Rect kCard{8, 88, 304, 144};
+constexpr Rect kBatteryCard{8, 88, 118, 102};
+constexpr Rect kLinkCard{134, 88, 178, 102};
+constexpr Rect kMessageCard{8, 196, 304, 36};
+constexpr Rect kBatteryBar{18, 137, 98, 10};
 constexpr Rect kReleaseBar{36, 188, 248, 10};
-constexpr Rect kStopButton{6, 182, 308, 56};
-constexpr int kStatusLineY = 159;
+constexpr Rect kRadar{88, 88, radar::kSize, radar::kSize};
 
-// Places on a page for the mirror. A button takes three: the shape and two lines of text.
+/// A tag that was not heard for this long is not on the radar, the same as in the app.
+constexpr uint32_t kTagQuietMs = 30000;
+
+// Places on a page for the mirror. A button takes two: the shape and the text.
 enum Key : uint8_t {
     kKeyCard = 0,
     kKeyCard2,
+    kKeyMessageCard,
     kKeyTabBar,
-    kKeyTab,  // three tabs, two places each
-    kKeyArrow = kKeyTab + 6,  // two arrows, two places each
+    kKeyTab,  // two tabs, two places each
+    kKeyArrow = kKeyTab + 4,  // two arrows, two places each
     kKeyTitle = kKeyArrow + 4,
     kKeyDetail,
     kKeyPageDot,  // one for each page of the tab
@@ -62,7 +68,11 @@ enum Key : uint8_t {
     kKeyMeterTrack = kKeyDot + 2,
     kKeyMeter,
     kKeyButton = 30,
-    kKeyStop = 40,
+    kKeyDivider = 42,
+    kKeyRing = 50,  // two circles for each ring
+    kKeyRobot = kKeyRing + 2 * radar::kRings,
+    kKeyRobotDot,
+    kKeyTag,  // two circles for each tag
     kKeySlot = 100,
 };
 
@@ -81,14 +91,23 @@ const char* titleOf(Page page) {
         case Page::Status: return "Status";
         case Page::Sensors: return "Sensors";
         case Page::Position: return "Position";
-        case Page::TagSignal: return "Dog tag";
-        case Page::TagPlaces: return "In or out";
+        case Page::Radar: return "Dog radar";
         case Page::Actions: return "Actions";
-        case Page::Restart: return "Restart";
         case Page::Usb: return "USB";
         case Page::System: return "System";
         default: return "";
     }
+}
+
+/// `part` of 255 of `over` on top of `under`.
+uint32_t mix(uint32_t under, uint32_t over, int part) {
+    uint32_t out = 0;
+    for (int shift = 0; shift <= 16; shift += 8) {
+        const int a = (under >> shift) & 0xFF;
+        const int b = (over >> shift) & 0xFF;
+        out |= static_cast<uint32_t>(a + (b - a) * part / 255) << shift;
+    }
+    return out;
 }
 
 }  // namespace
@@ -111,6 +130,12 @@ void Core2Ui::begin() {
     gfx_ = canvas_.createSprite(kScreen.w, kScreen.h) != nullptr ? static_cast<lgfx::LGFXBase*>(&canvas_) : &M5.Display;
     fillPage(kBackground);
     showChanges();
+
+    constexpr size_t kPixels = radar::kSize * radar::kSize;
+    radarPixels_ = static_cast<radar::Pixel*>(lgfx::heap_alloc_psram(kPixels * sizeof(radar::Pixel)));
+    for (size_t i = 0; radarPixels_ != nullptr && i < kPixels; ++i) {
+        radarPixels_[i] = radar::pixelAt(i % radar::kSize, i / radar::kSize);
+    }
 }
 
 void Core2Ui::restartUsbPort() {
@@ -171,14 +196,9 @@ void Core2Ui::centered(uint8_t key, const char* text, int x, int y, int size, ui
     changes_.push_back({x - width / 2 - 1, y - height / 2 - 1, width + 2, height + 2});
 }
 
-/// One or two lines of text on a filled button.
-void Core2Ui::drawButton(uint8_t key, const Rect& r, const char* line1, const char* line2, uint32_t color,
-                         uint32_t textColor) {
+void Core2Ui::drawButton(uint8_t key, const Rect& r, const char* label, uint32_t color, uint32_t textColor) {
     fill(key, r, color, 14, kBackground);
-    const int cx = r.x + r.w / 2;
-    const int cy = r.y + r.h / 2;
-    centered(key + 1, line1, cx, line2 ? cy - 11 : cy, 1, textColor, color);
-    if (line2) centered(key + 2, line2, cx, cy + 11, 1, textColor, color);
+    centered(key + 1, label, r.x + r.w / 2, r.y + r.h / 2, 1, textColor, color);
 }
 
 void Core2Ui::drawMeter(uint8_t key, const Rect& track, int percent, uint32_t color, uint32_t trackColor,
@@ -223,9 +243,23 @@ void Core2Ui::drawText(size_t slot, int x, int y, int width, int size, uint32_t 
     changes_.push_back({x, y, width, height});
 }
 
-void Core2Ui::drawRow(size_t row, int y, const char* name, const std::string& value, uint32_t color) {
-    drawText(row * 2, 20, y, 100, 0, kMuted, kPanel, name);
-    drawText(row * 2 + 1, 124, y, 180, 0, color, kPanel, value);
+void Core2Ui::drawRow(int row, int rows, const char* name, const std::string& value, uint32_t color) {
+    const int height = kCard.h / rows;
+    const int y = kCard.y + row * height;
+    if (row > 0) {
+        const Rect line{20, y, 280, 1};
+        const auto key = static_cast<uint8_t>(kKeyDivider + row);
+        if (mirror_.set(key, {ScreenMirror::Kind::Fill, line.x, line.y, line.w, line.h, 0, kDivider, ""})) {
+            fill(key, line, kDivider, 0, kPanel);
+        }
+    }
+    drawText(row * 2, 20, y + (height - 18) / 2, 100, 0, kMuted, kPanel, name);
+    drawText(row * 2 + 1, 124, y + (height - 18) / 2, 180, 0, color, kPanel, value);
+}
+
+/// The last message, on the card at the bottom.
+void Core2Ui::drawMessage(size_t slot, uint32_t color, const std::string& text) {
+    drawText(slot, 16, kMessageCard.y + 9, 290, 0, color, kPanel, text);
 }
 
 Action Core2Ui::poll(const touchui::Status& status) {
@@ -249,15 +283,15 @@ Action Core2Ui::poll(const touchui::Status& status) {
 }
 
 void Core2Ui::drawTabs() {
-    static const char* const kNames[] = {"Home", "Tag", "Tools"};
+    static const char* const kNames[] = {"Home", "Tools"};
     const touchui::Tab* open = touchui::tabOf(touch_.page());
     fill(kKeyTabBar, kTabBar, kPanel, 12, kBackground);
     uint8_t key = kKeyTab;
-    for (size_t i = 0; i < 3; ++i) {
+    for (size_t i = 0; i < std::size(kNames); ++i) {
         const touchui::Tab& tab = touchui::kTabs[i];
         const bool selected = &tab == open;
         const uint32_t color = selected ? kAccent : touch_.pressed() == tab.button ? kStrong : kPanel;
-        const Rect pill{kTabBar.x + 3 + static_cast<int>(i) * 101, kTabBar.y + 3, 100, kTabBar.h - 6};
+        const Rect pill{kTabBar.x + 3 + static_cast<int>(i) * 152, kTabBar.y + 3, 150, kTabBar.h - 6};
         fill(key, pill, color, 10, kPanel);
         centered(key + 1, kNames[i], pill.x + pill.w / 2, pill.y + pill.h / 2, 1, selected ? kWhite : kMuted, color);
         key += 2;
@@ -291,30 +325,22 @@ void Core2Ui::drawPageHeader() {
 
 void Core2Ui::drawButtons(const tag::View& tag) {
     const Button pressed = touch_.pressed();
-    const auto button = [&](uint8_t index, const Rect& r, Button b, const char* line1, const char* line2,
-                            bool enabled = true, bool highlighted = false) {
+    const auto button = [&](uint8_t index, const Rect& r, Button b, const char* label, bool enabled = true,
+                            bool highlighted = false) {
         const uint32_t normal = !enabled ? kSubtle : highlighted ? kAccent : kCharcoal;
         const uint32_t held = !enabled ? kSubtle : highlighted ? kAccentPressed : kCharcoalPressed;
-        drawButton(static_cast<uint8_t>(kKeyButton + index * 3), r, line1, line2, pressed == b ? held : normal,
+        drawButton(static_cast<uint8_t>(kKeyButton + index * 2), r, label, pressed == b ? held : normal,
                    enabled ? kWhite : kMuted);
     };
     switch (touch_.page()) {
         case Page::Actions:
-            button(0, touchui::kLeftButton, Button::Beep, "Beep", nullptr, touch_.testsReady());
-            button(1, touchui::kRightButton, Button::SetHome, "Set home", nullptr);
+            button(0, touchui::kBeep, Button::Beep, "Beep", touch_.testsReady());
+            button(1, touchui::kSetHome, Button::SetHome, "Set home");
+            button(2, touchui::kReset, Button::Reset, "Reset robot", touch_.testsReady());
+            button(3, touchui::kWifi, Button::Wifi, "Wi-Fi setup");
             break;
-        case Page::Restart:
-            button(0, touchui::kLeftButton, Button::Reset, "Reset", "robot", touch_.testsReady());
-            button(1, touchui::kRightButton, Button::Wifi, "Wi-Fi", "setup");
-            break;
-        case Page::TagSignal:
-            button(0, touchui::kTagToggle, Button::TagToggle, tag.running ? "Stop scanning" : "Start scanning", nullptr,
-                   true, !tag.running);
-            break;
-        case Page::TagPlaces:
-            button(0, touchui::kTagInside, Button::TagInside, "Inside", nullptr, true, tag.place == tag::Place::Inside);
-            button(1, touchui::kTagOutside, Button::TagOutside, "Outside", nullptr, true,
-                   tag.place == tag::Place::Outside);
+        case Page::Radar:
+            button(0, touchui::kTagToggle, Button::TagToggle, tag.running ? "Pause" : "Start", true, !tag.running);
             break;
         case Page::ConfirmReset:
         case Page::ConfirmWifi:
@@ -322,8 +348,8 @@ void Core2Ui::drawButtons(const tag::View& tag) {
             const char* label = touch_.page() == Page::ConfirmReset  ? "Reset"
                                 : touch_.page() == Page::ConfirmHome ? "Set home"
                                                                      : "Restart";
-            button(0, touchui::kCancel, Button::Cancel, "Cancel", nullptr);
-            button(1, touchui::kConfirm, Button::Confirm, label, nullptr, true, true);
+            button(0, touchui::kCancel, Button::Cancel, "Cancel");
+            button(1, touchui::kConfirm, Button::Confirm, label, true, true);
             break;
         }
         default: break;
@@ -342,10 +368,10 @@ void Core2Ui::drawFrame(const UiSnapshot& snap) {
     }
     if (page == Page::Stopped) {
         fillPage(kDangerSoft);
-        centered(kKeyTitle, "STOPPED", 160, 44, 2, kDanger, kDangerSoft);
+        centered(kKeyTitle, "STOPPED", 160, 44, 2, kDangerText, kDangerSoft);
         fill(kKeyButton, touchui::kRelease, kCharcoal, 16, kDangerSoft);
         centered(kKeyButton + 1, "Hold to release", 160, 156, 1, kWhite, kCharcoal);
-        fill(kKeyMeterTrack, kReleaseBar, kMuted, kReleaseBar.h / 2, kCharcoal);
+        fill(kKeyMeterTrack, kReleaseBar, kStrong, kReleaseBar.h / 2, kCharcoal);
         return;
     }
 
@@ -357,12 +383,11 @@ void Core2Ui::drawFrame(const UiSnapshot& snap) {
             case Page::Status:
                 fill(kKeyCard, kBatteryCard, kPanel, 14, kBackground);
                 fill(kKeyCard2, kLinkCard, kPanel, 14, kBackground);
+                fill(kKeyMessageCard, kMessageCard, kPanel, 14, kBackground);
                 fill(kKeyMeterTrack, kBatteryBar, kSubtle, kBatteryBar.h / 2, kPanel);
                 break;
-            case Page::TagSignal:
-            case Page::TagPlaces: fill(kKeyCard, kSmallCard, kPanel, 14, kBackground); break;
-            case Page::Actions:
-            case Page::Restart: break;
+            case Page::Radar: break;
+            case Page::Actions: fill(kKeyCard, kMessageCard, kPanel, 14, kBackground); break;
             default: fill(kKeyCard, kCard, kPanel, 14, kBackground); break;
         }
     } else {
@@ -375,21 +400,20 @@ void Core2Ui::drawFrame(const UiSnapshot& snap) {
             title = "Set home here?";
             detail = "The robot must stand in its dock.";
         }
-        centered(kKeyTitle, title, 160, 36, 1, kText, kBackground);
-        centered(kKeyDetail, detail, 160, 68, 0, kMuted, kBackground);
+        centered(kKeyTitle, title, 160, 46, 1, kText, kBackground);
+        centered(kKeyDetail, detail, 160, 80, 0, kMuted, kBackground);
     }
     drawButtons(snap.dogTag);
-    fill(kKeyStop, kStopButton, kDanger, 16, kBackground);
-    centered(kKeyStop + 1, "STOP", 160, kStopButton.y + kStopButton.h / 2, 2, kWhite, kDanger);
 }
 
 void Core2Ui::drawStatus(const UiSnapshot& snap) {
     const bool known = snap.haveSensors && snap.sensors.capacity > 0;
     const int battery = known ? std::min(100, static_cast<int>(snap.sensors.charge * 100u / snap.sensors.capacity)) : 0;
 
-    drawText(0, 18, 94, 98, 2, kText, kPanel, known ? format("%d%%", battery) : "--%");
+    drawText(0, 18, 100, 98, 2, kText, kPanel, known ? format("%d%%", battery) : "--%");
     drawMeter(kKeyMeter, kBatteryBar, battery, battery <= 20 ? kDanger : kOk, kSubtle, kPanel);
-    drawText(1, 18, 137, 98, 0, kMuted, kPanel, snap.haveSensors ? chargingStateName(snap.sensors.chargingState) : "Battery");
+    drawText(1, 18, 160, 98, 0, kMuted, kPanel,
+             snap.haveSensors ? chargingStateName(snap.sensors.chargingState) : "Battery");
 
     const char* robot = "Not connected";
     bool robotOk = false;
@@ -403,18 +427,18 @@ void Core2Ui::drawStatus(const UiSnapshot& snap) {
     } else if (snap.usbAttached) {
         robot = "Unknown device";
     }
-    drawText(2, 144, 93, 42, 0, kMuted, kPanel, "Robot");
-    drawDot(kKeyDot, 190, 97, robotOk ? kOk : kAccent);
-    drawText(3, 203, 93, 106, 0, kText, kPanel, robot);
-    drawText(4, 144, 113, 42, 0, kMuted, kPanel, "Wi-Fi");
-    drawDot(kKeyDot + 1, 190, 117, snap.wifiConnected ? kOk : kAccent);
-    drawText(5, 203, 113, 106, 0, kText, kPanel,
+    drawText(2, 144, 98, 42, 0, kMuted, kPanel, "Robot");
+    drawDot(kKeyDot, 190, 102, robotOk ? kOk : kAccent);
+    drawText(3, 203, 98, 106, 0, kText, kPanel, robot);
+    drawText(4, 144, 130, 42, 0, kMuted, kPanel, "Wi-Fi");
+    drawDot(kKeyDot + 1, 190, 134, snap.wifiConnected ? kOk : kAccent);
+    drawText(5, 203, 130, 106, 0, kText, kPanel,
              snap.wifiConnected ? snap.ipAddress : snap.wifiSetup ? "Not set up" : "Connecting...");
-    drawText(6, 144, 133, 42, 0, kMuted, kPanel, "Used");
-    drawText(7, 203, 133, 106, 0, kText, kPanel, snap.controlledBy == "-" ? "By nobody" : "By " + snap.controlledBy);
+    drawText(6, 144, 162, 42, 0, kMuted, kPanel, "Used");
+    drawText(7, 203, 162, 106, 0, kText, kPanel, snap.controlledBy == "-" ? "By nobody" : "By " + snap.controlledBy);
 
-    drawText(8, 8, kStatusLineY, 304, 0, snap.wifiSetup ? kAccentPressed : kMuted, kBackground,
-             snap.wifiSetup ? "Setup: join IRobot-setup, open " + snap.ipAddress : snap.lastStatus);
+    drawMessage(8, snap.wifiSetup ? kAccentPressed : kMuted,
+                snap.wifiSetup ? "Setup: join IRobot-setup, open " + snap.ipAddress : snap.lastStatus);
 }
 
 /// The robot's USB port only wakes up when the module gives it 5 V, which comes from the Core2.
@@ -435,87 +459,140 @@ void Core2Ui::checkPower(uint32_t now) {
 
 void Core2Ui::drawSensors(const UiSnapshot& snap) {
     const SensorData& s = snap.sensors;
-    const auto row = [&](size_t i, const char* name, bool on, const char* text) {
-        drawRow(i, 94 + static_cast<int>(i) * 20, name, !snap.haveSensors ? "No data yet" : on ? text : "No",
+    const auto row = [&](int i, const char* name, bool on, const char* text) {
+        drawRow(i, 5, name, !snap.haveSensors ? "No data yet" : on ? text : "No",
                 snap.haveSensors && on ? kAccentPressed : kText);
     };
     row(0, "Bumper", (s.bumpsWheeldrops & 0x03) != 0, "Pressed");
     row(1, "Wheel drop", (s.bumpsWheeldrops & 0x0C) != 0, "Yes");
     row(2, "Cliff", s.cliffLeft || s.cliffFrontLeft || s.cliffFrontRight || s.cliffRight, "Yes");
-    drawRow(3, 154, "Mode",
-            snap.haveSensors ? format("%s, %.2f V, %d mA", oiModeName(s.oiMode), s.voltage / 1000.0f, s.current)
-                             : std::string("No data yet"),
+    drawRow(3, 5, "Mode", snap.haveSensors ? oiModeName(s.oiMode) : "No data yet", kText);
+    drawRow(4, 5, "Battery",
+            snap.haveSensors ? format("%.2f V, %d mA", s.voltage / 1000.0f, s.current) : std::string("No data yet"),
             kText);
 }
 
 void Core2Ui::drawPosition(const UiSnapshot& snap) {
-    drawRow(0, 94, "X", format("%.0f mm", snap.pose.x), kText);
-    drawRow(1, 114, "Y", format("%.0f mm", snap.pose.y), kText);
-    drawRow(2, 134, "Driven", format("%.0f mm", snap.travelledMm), kText);
-    drawRow(3, 154, "Encoders",
+    drawRow(0, 4, "X", format("%.0f mm", snap.pose.x), kText);
+    drawRow(1, 4, "Y", format("%.0f mm", snap.pose.y), kText);
+    drawRow(2, 4, "Driven", format("%.0f mm", snap.travelledMm), kText);
+    drawRow(3, 4, "Encoders",
             snap.haveSensors ? format("L %u   R %u", snap.sensors.leftEncoder, snap.sensors.rightEncoder)
                              : std::string("No data yet"),
             kText);
 }
 
 void Core2Ui::drawUsb(const UiSnapshot& snap) {
-    drawRow(0, 94, "Robot",
+    drawRow(0, 4, "Robot",
             !snap.usbReady        ? std::string("Module not found")
             : snap.usbAttached    ? format("%04X:%04X %s", snap.vid, snap.pid, snap.cdcMounted ? "OK" : "no serial")
             : snap.usbDeviceSeen  ? std::string("Found, no answer yet")
                                   : std::string("Nothing on the cable"),
             snap.cdcMounted ? kText : kAccentPressed);
-    drawRow(1, 114, "Sensor data", snap.haveSensors ? format("%.1f per second", snap.fps) : std::string("No data yet"),
+    drawRow(1, 4, "Sensor data", snap.haveSensors ? format("%.1f per second", snap.fps) : std::string("No data yet"),
             kText);
-    drawRow(2, 134, "Errors", format("%lu", static_cast<unsigned long>(snap.checksumErrors)), kText);
-    drawRow(3, 154, "Power", power_, kText);
+    drawRow(2, 4, "Errors", format("%lu", static_cast<unsigned long>(snap.checksumErrors)), kText);
+    drawRow(3, 4, "Power", power_, kText);
 }
 
 void Core2Ui::drawSystem(const UiSnapshot& snap) {
-    drawRow(0, 94, "Version", snap.firmwareVersion, kText);
-    drawRow(1, 114, "Address", snap.ipAddress.empty() ? "No Wi-Fi" : snap.ipAddress, kText);
-    drawRow(2, 134, "Free memory", format("%lu KB", static_cast<unsigned long>(snap.freeHeapBytes / 1024u)), kText);
-    drawRow(3, 154, "Lowest", format("%lu KB", static_cast<unsigned long>(snap.minFreeHeapBytes / 1024u)), kText);
+    drawRow(0, 4, "Version", snap.firmwareVersion, kText);
+    drawRow(1, 4, "Address", snap.ipAddress.empty() ? "No Wi-Fi" : snap.ipAddress, kText);
+    drawRow(2, 4, "Free memory", format("%lu KB", static_cast<unsigned long>(snap.freeHeapBytes / 1024u)), kText);
+    drawRow(3, 4, "Lowest", format("%lu KB", static_cast<unsigned long>(snap.minFreeHeapBytes / 1024u)), kText);
 }
 
-/// Measures only: nothing on this page decides whether the robot may drive.
-void Core2Ui::drawTagSignal(const tag::View& tag) {
-    const uint32_t now = millis();
-    const uint32_t quietS = (now - tag.signalMs) / 1000;
-    std::string title = "Not scanning";
-    std::string detail = "Start it to look for the tag";
-    uint32_t color = kText;
-    if (tag.problem) {
-        title = "Bluetooth not started";
-        detail = tag.problem;
-        color = kAccentPressed;
-    } else if (tag.running && tag.paused) {
-        title = "Paused";
-        detail = "Goes on when the robot stands still";
-        color = kAccentPressed;
-    } else if (tag.running && !tag.haveSignal) {
-        title = "Looking for the tag...";
-        detail = format("Tags nearby: %lu   No answer: %lu", static_cast<unsigned long>(tag.known),
-                        static_cast<unsigned long>(tag.failedChecks));
-    } else if (tag.running) {
-        const bool quiet = quietS >= 15;
-        title = quiet ? "No signal" : format("%d dBm", tag.rssi);
-        detail = format("%lu s ago, found %lux, address %lu min old", static_cast<unsigned long>(quietS),
-                        static_cast<unsigned long>(tag.recognised),
-                        static_cast<unsigned long>((now - tag.newAddressMs) / 60000));
-        if (quiet) color = kAccentPressed;
+/// Measures only: nothing on this page decides whether the robot may drive. The app shows the details.
+void Core2Ui::drawRadar(const tag::View& tag, uint32_t now) {
+    if (tag.problem != nullptr) {
+        drawText(0, 40, 118, 240, 1, kText, kBackground, "Bluetooth not started");
+        drawText(1, 40, 144, 240, 0, kMuted, kBackground, tag.problem);
+        return;
     }
-    drawText(0, 20, 88, 280, 1, color, kPanel, title);
-    drawText(1, 20, 110, 280, 0, kMuted, kPanel, detail);
+
+    struct Dot {
+        radar::Spot at;
+        bool dog;
+    };
+    std::array<Dot, tag::Tracker::kMaxNearby> dots{};
+    size_t count = 0;
+    int litRing = -1;
+    for (size_t i = 0; tag.running && i < tag.nearbyCount; ++i) {
+        const tag::Nearby& n = tag.nearby[i];
+        // The Bluetooth task can hear a tag just after `now` was read, so the age can be a little below zero.
+        if (static_cast<int32_t>(now - n.lastSeenMs) > static_cast<int32_t>(kTagQuietMs)) continue;
+        const int ring = radar::ringOf(n.rssi);
+        const bool dog = n.verdict == tag::Verdict::Ours;
+        // The dog's tag comes first in the list, so its first address decides.
+        if (dog && litRing < 0) litRing = ring;
+        dots[count++] = {radar::spotOf(n.id, ring), dog};
+    }
+
+    drawRadarPicture(litRing, tag.running && !tag.paused, now);
+
+    const auto circle = [this](uint8_t key, int x, int y, int radius, uint32_t color) {
+        gfx_->fillSmoothCircle(x, y, radius, color);
+        const int size = radius * 2 + 1;
+        mirror_.set(key, {ScreenMirror::Kind::Fill, x - radius, y - radius, size, size, radius, color, ""});
+    };
+    const int middleX = kRadar.x + radar::kMiddle;
+    const int middleY = kRadar.y + radar::kMiddle;
+    circle(kKeyRobot, middleX, middleY, 8, kText);
+    circle(kKeyRobotDot, middleX, middleY, 3, kAccent);
+    for (size_t i = 0; i < dots.size(); ++i) {
+        const auto key = static_cast<uint8_t>(kKeyTag + i * 2);
+        if (i < count) {
+            const int x = kRadar.x + dots[i].at.x;
+            const int y = kRadar.y + dots[i].at.y;
+            circle(key, x, y, 6, kPanel);
+            circle(key + 1, x, y, 4, dots[i].dog ? kAccentPressed : kMuted);
+        } else {
+            // An empty shape takes the old dot out of the copy for the app.
+            mirror_.set(key, {});
+            mirror_.set(key + 1, {});
+        }
+    }
+    changes_.push_back(kRadar);
 }
 
-void Core2Ui::drawTagPlaces(const tag::View& tag) {
-    const auto range = [](const tag::PlaceView& p) {
-        if (p.count == 0) return std::string("No data yet");
-        return format("%d, %d to %d (%lu)", p.middle, p.low, p.high, static_cast<unsigned long>(p.count));
-    };
-    drawRow(0, 90, "Inside", range(tag.inside), kText);
-    drawRow(1, 110, "Outside", range(tag.outside), kText);
+/// The rings with the turning beam. The ring where the dog's tag is lights up.
+void Core2Ui::drawRadarPicture(int litRing, bool scanning, uint32_t now) {
+    const uint32_t litColor = mix(kPanel, kAccent, 90);
+    // The app gets circles on top of each other, from large to small. It has no beam: that would be too many messages.
+    for (int ring = radar::kRings - 1; ring >= 0; --ring) {
+        const int radius = (ring + 1) * radar::kRingWidth;
+        const auto key = static_cast<uint8_t>(kKeyRing + (radar::kRings - 1 - ring) * 2);
+        const int x = kRadar.x + radar::kMiddle - radius;
+        const int y = kRadar.y + radar::kMiddle - radius;
+        const bool lit = ring == litRing;
+        mirror_.set(key, {ScreenMirror::Kind::Fill, x, y, radius * 2, radius * 2, radius, lit ? kAccent : kStrong, ""});
+        mirror_.set(key + 1, {ScreenMirror::Kind::Fill, x + 2, y + 2, radius * 2 - 4, radius * 2 - 4, radius - 2,
+                              lit ? litColor : kPanel, ""});
+    }
+    if (radarPixels_ == nullptr) return;
+
+    // Every color that can occur is mixed first, so a pixel only needs to look its color up.
+    static lgfx::rgb565_t colors[radar::kRings + 1][16][16];
+    for (int ring = 0; ring <= radar::kRings; ++ring) {
+        const bool lit = ring == litRing;
+        const uint32_t base = ring == radar::kOutside ? kBackground : lit ? litColor : kPanel;
+        for (int line = 0; line < 16; ++line) {
+            const uint32_t withLine = mix(base, lit ? kAccent : kStrong, line * 17);
+            for (int light = 0; light < 16; ++light) {
+                const uint32_t c = ring == radar::kOutside ? base : mix(withLine, kAccent, light * 9);
+                colors[ring][line][light] = lgfx::rgb565_t((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF);
+            }
+        }
+    }
+    const auto front = static_cast<uint8_t>(now / 16);  // a full turn takes about 4 seconds
+    lgfx::rgb565_t row[radar::kSize];
+    const radar::Pixel* pixel = radarPixels_;
+    for (int y = 0; y < radar::kSize; ++y) {
+        for (int x = 0; x < radar::kSize; ++x, ++pixel) {
+            row[x] = colors[pixel->ring][pixel->line][scanning ? radar::beam(front, pixel->angle) : 0];
+        }
+        gfx_->pushImage(kRadar.x, kRadar.y + y, radar::kSize, 1, row);
+    }
 }
 
 void Core2Ui::render(const UiSnapshot& snap) {
@@ -523,17 +600,20 @@ void Core2Ui::render(const UiSnapshot& snap) {
     if (!snap.haveSensors || touch_.page() == Page::Usb) checkPower(now);
     const Page page = touch_.page();
     const Button pressed = touch_.pressed();
-    const bool newPage = !drawnOnce_ || page != drawnPage_;
-    // Page changes and button presses show at once; values refresh about 7 times per second.
-    if (!newPage && pressed == drawnPressed_ && now - lastDrawMs_ < 150) {
+    const bool problem = snap.dogTag.problem != nullptr;
+    // The radar and the message that Bluetooth does not work take the same place.
+    const bool newPage = !drawnOnce_ || page != drawnPage_ || (page == Page::Radar && problem != drawnTagProblem_);
+    // Page changes and button presses show at once; values refresh about 7 times per second, the radar 12 times.
+    const uint32_t interval = page == Page::Radar && snap.dogTag.running ? 80 : 150;
+    if (!newPage && pressed == drawnPressed_ && now - lastDrawMs_ < interval) {
         return;
     }
     lastDrawMs_ = now;
 
     if (newPage) {
         drawFrame(snap);
-    } else if (pressed != drawnPressed_ || touch_.testsReady() != drawnReady_ || snap.dogTag.running != drawnTagRunning_ ||
-               snap.dogTag.place != drawnTagPlace_) {
+    } else if (pressed != drawnPressed_ || touch_.testsReady() != drawnReady_ ||
+               snap.dogTag.running != drawnTagRunning_) {
         if (touchui::tabOf(page) != nullptr) {
             drawTabs();
             drawArrows();
@@ -545,7 +625,7 @@ void Core2Ui::render(const UiSnapshot& snap) {
     drawnPressed_ = pressed;
     drawnReady_ = touch_.testsReady();
     drawnTagRunning_ = snap.dogTag.running;
-    drawnTagPlace_ = snap.dogTag.place;
+    drawnTagProblem_ = problem;
 
     drawPage(snap, now);
     showChanges();
@@ -557,16 +637,14 @@ void Core2Ui::drawPage(const UiSnapshot& snap, uint32_t now) {
         case Page::Status: drawStatus(snap); break;
         case Page::Sensors: drawSensors(snap); break;
         case Page::Position: drawPosition(snap); break;
-        case Page::TagSignal: drawTagSignal(snap.dogTag); break;
-        case Page::TagPlaces: drawTagPlaces(snap.dogTag); break;
+        case Page::Radar: drawRadar(snap.dogTag, now); break;
         case Page::Usb: drawUsb(snap); break;
         case Page::System: drawSystem(snap); break;
-        case Page::Actions:
-        case Page::Restart: drawText(0, 8, kStatusLineY, 304, 0, kMuted, kBackground, snap.lastStatus); break;
+        case Page::Actions: drawMessage(0, kMuted, snap.lastStatus); break;
         case Page::Moving: drawText(0, 12, 12, 296, 1, kWhite, kDanger, snap.activity); break;
         case Page::Stopped:
             drawText(0, 20, 84, 280, 0, kText, kDangerSoft, snap.lastStatus);
-            drawMeter(kKeyMeter, kReleaseBar, touch_.releasePercent(now), kAccent, kMuted, kCharcoal);
+            drawMeter(kKeyMeter, kReleaseBar, touch_.releasePercent(now), kAccent, kStrong, kCharcoal);
             break;
         default: break;
     }

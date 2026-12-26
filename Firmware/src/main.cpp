@@ -75,6 +75,7 @@ OIStreamParser g_parser;
 BannerInfo g_banner;
 Odometry g_odo;
 touchui::MotionDetector g_motion;
+touchui::StopScreen g_stopScreen;
 SleepKeeper g_sleep;
 MapData g_map;
 MapRecorder g_recorder;
@@ -424,12 +425,6 @@ void handleUiAction(touchui::Action action) {
         g_ui.beepClick();
         return;
     }
-    if (action == touchui::Action::TagInside || action == touchui::Action::TagOutside) {
-        g_tag.choosePlace(action == touchui::Action::TagInside ? tag::Place::Inside : tag::Place::Outside);
-        g_ui.beepClick();
-        return;
-    }
-
     if (action == touchui::Action::WifiSetup) {
         if (updating()) return;
         // In setup mode the same button restarts without the request, which goes back to the saved Wi-Fi.
@@ -520,6 +515,7 @@ void handleInboundMessage(const std::string& json) {
             if (g_link.isCdcMounted()) {
                 sendStopPassive("Seek dock");
                 g_link.write({OI::SeekDock});
+                g_motion.markMoving(millis());  // shows the stop before the wheels turn
             } else {
                 // Nothing is kept for later: the robot must not drive off when it connects.
                 sendStopPassive("Dock refused: robot not connected");
@@ -774,7 +770,8 @@ void loop() {
     // 1. On-device emergency stop always wins immediately.
     touchui::Status touchStatus;
     touchStatus.stopped = g_estop.engaged();
-    touchStatus.moving = robotMoving(now);
+    const bool moving = robotMoving(now);
+    touchStatus.moving = g_stopScreen.update(moving, sensorsFresh(now), now);
     touchStatus.testsReady = testsReady();
     const touchui::Action action = g_ui.poll(touchStatus);
     if (action == touchui::Action::Stop) {
@@ -790,14 +787,14 @@ void loop() {
     } else {
         handleUiAction(action);
     }
-    handleUpdateRequest(touchStatus.moving);
-    checkTrial(now, touchStatus.moving);
-    endManualDriving(now, touchStatus.moving);
+    handleUpdateRequest(moving);
+    checkTrial(now, moving);
+    endManualDriving(now, moving);
     if (action != touchui::Action::None) g_sleep.used(now);
-    keepAwakeOrWake(now, touchStatus.moving);
+    keepAwakeOrWake(now, moving);
 
     // Bluetooth shares the radio with Wi-Fi, so it is silent while the robot does anything.
-    g_tag.setPaused(touchStatus.moving || g_stop.active() || g_mode != ControlMode::Idle || g_recorder.active() ||
+    g_tag.setPaused(moving || g_stop.active() || g_mode != ControlMode::Idle || g_recorder.active() ||
                     updating());
 
     // 2. Drain inbound commands from DirectServer / ServerLink.
@@ -821,7 +818,7 @@ void loop() {
         startSensorStream();
     } else if (!cdcNow && g_wasCdcMounted) {
         // A robot that was driving may still drive: the stop goes out as soon as it is connected again.
-        if (g_mode != ControlMode::Idle || g_stop.active() || touchStatus.moving) {
+        if (g_mode != ControlMode::Idle || g_stop.active() || moving) {
             stopRobot("USB disconnected");
         } else {
             sendStopPassive("USB disconnected");

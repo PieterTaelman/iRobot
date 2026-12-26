@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "Odometry.h"
+#include "Radar.h"
 #include "ScreenMirror.h"
 #include "Sensors.h"
 #include "TagFinder.h"
@@ -43,9 +44,9 @@ struct UiSnapshot {
 
 /// M5Stack Core2 320x240 touch display and speaker.
 ///
-/// Three tabs (Home, Tag, Tools), each with a few pages that the arrows go through, and a red STOP bar on every page.
-/// While the robot moves the whole screen is the stop target. The side power button also stops. touchui::TouchScreen
-/// holds the rules; this class reads the touch panel and draws in the colors and letters of the web app.
+/// Two tabs (Home, Tools), each with a few pages that the arrows go through. While the robot moves the whole screen is
+/// the stop target. The side power button always stops. touchui::TouchScreen holds the rules; this class reads the touch
+/// panel and draws in the colors and letters of the web app.
 class Core2Ui {
 public:
     void begin();
@@ -79,8 +80,9 @@ private:
     void drawPosition(const UiSnapshot& snap);
     void drawUsb(const UiSnapshot& snap);
     void drawSystem(const UiSnapshot& snap);
-    void drawTagSignal(const tag::View& tag);
-    void drawTagPlaces(const tag::View& tag);
+    void drawRadar(const tag::View& tag, uint32_t now);
+    void drawRadarPicture(int litRing, bool scanning, uint32_t now);
+    void drawMessage(size_t slot, uint32_t color, const std::string& text);
     void checkPower(uint32_t now);
 
     // Every shape goes to the display and to the mirror. `key` names its place on the page, `behind` is the color
@@ -88,14 +90,13 @@ private:
     void fillPage(uint32_t color);
     void fill(uint8_t key, const touchui::Rect& r, uint32_t color, int radius, uint32_t behind);
     void centered(uint8_t key, const char* text, int x, int y, int size, uint32_t color, uint32_t background);
-    void drawButton(uint8_t key, const touchui::Rect& r, const char* line1, const char* line2, uint32_t color,
-                    uint32_t textColor);
+    void drawButton(uint8_t key, const touchui::Rect& r, const char* label, uint32_t color, uint32_t textColor);
     /// A bar that is filled for `percent`. The track must already be on the page.
     void drawMeter(uint8_t key, const touchui::Rect& track, int percent, uint32_t color, uint32_t trackColor,
                    uint32_t behind);
     void drawDot(uint8_t key, int x, int y, uint32_t color);
-    /// One line of a card: a grey name with its value.
-    void drawRow(size_t row, int y, const char* name, const std::string& value, uint32_t color);
+    /// One of the `rows` lines on a full card: a grey name with its value.
+    void drawRow(int row, int rows, const char* name, const std::string& value, uint32_t color);
 
     /// Draws one text, but only when it changed (the display shares its SPI bus with the USB module).
     /// `size` 0 is the small font, 1 medium, 2 large.
@@ -120,7 +121,8 @@ private:
     touchui::Button drawnPressed_ = touchui::Button::None;
     bool drawnReady_ = false;
     bool drawnTagRunning_ = false;
-    tag::Place drawnTagPlace_ = tag::Place::None;
+    bool drawnTagProblem_ = false;
+    radar::Pixel* radarPixels_ = nullptr;
     bool drawnOnce_ = false;
     uint32_t lastDrawMs_ = 0;
     std::string power_;
