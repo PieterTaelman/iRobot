@@ -102,6 +102,11 @@ const DARK_PALETTE: CanvasPalette = {
   robotAccent: '#ff7a38',
 };
 
+/** Part of the screen at each edge where a followed robot should not come: the bars and sticks are there. */
+const FOLLOW_MARGIN_X = 0.18;
+const FOLLOW_MARGIN_Y = 0.22;
+const FOLLOW_EXTRA_MM = 1000;
+
 /**
  * Theme-aware 2D architectural blueprint map canvas (dock at origin, +X forward, +Y left).
  * Renders work areas, numbered sequence badges, no-go zones, dashed transit channels,
@@ -312,6 +317,29 @@ export class MapCanvas implements AfterViewInit {
     this.render();
   }
 
+  /** Zooms out when the robot drives towards the edge, so the whole recorded path stays visible. */
+  private keepRobotInView(width: number, height: number): void {
+    const pose = this.pose();
+    if (!pose) {
+      return;
+    }
+    const robot = this.worldToScreen(pose.x, pose.y);
+    const marginX = width * FOLLOW_MARGIN_X;
+    const marginY = height * FOLLOW_MARGIN_Y;
+    if (robot.x >= marginX && robot.x <= width - marginX && robot.y >= marginY && robot.y <= height - marginY) {
+      return;
+    }
+    const xs = [pose.x, ...this.livePath().map((pt) => pt.x)];
+    const ys = [pose.y, ...this.livePath().map((pt) => pt.y)];
+    const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    // A little extra room, otherwise the map would jump again at the next centimetre.
+    const fitX = (width - 2 * marginX) / (maxX - minX + FOLLOW_EXTRA_MM);
+    const fitY = (height - 2 * marginY) / (maxY - minY + FOLLOW_EXTRA_MM);
+    this.scale = Math.min(this.scale, fitX, fitY);
+    this.offsetX = width / 2 - ((minX + maxX) / 2) * this.scale;
+    this.offsetY = height / 2 + ((minY + maxY) / 2) * this.scale;
+  }
+
   private render(): void {
     const canvas = this.canvasRef().nativeElement;
     const width = canvas.clientWidth || 360;
@@ -327,24 +355,8 @@ export class MapCanvas implements AfterViewInit {
     const isDark = typeof document !== 'undefined' && document.documentElement.classList.contains('app-dark');
     const pal = isDark ? DARK_PALETTE : LIGHT_PALETTE;
 
-    // Gently keep the robot inside the viewport while driving in mapping mode.
-    const followTarget = this.pose();
-    if (this.followPose() && !this.dragging && followTarget) {
-      const rp = this.worldToScreen(followTarget.x, followTarget.y);
-      const minX = width * 0.18;
-      const maxX = width * 0.82;
-      const minY = height * 0.22;
-      const maxY = height * 0.78;
-      if (rp.x < minX) {
-        this.offsetX += minX - rp.x;
-      } else if (rp.x > maxX) {
-        this.offsetX -= rp.x - maxX;
-      }
-      if (rp.y < minY) {
-        this.offsetY += minY - rp.y;
-      } else if (rp.y > maxY) {
-        this.offsetY -= rp.y - maxY;
-      }
+    if (this.followPose() && !this.dragging) {
+      this.keepRobotInView(width, height);
     }
 
     ctx.fillStyle = pal.bg;

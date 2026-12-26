@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, effect, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Dispatcher } from '@ngrx/signals/events';
@@ -55,10 +55,68 @@ import { mapsPageEvents } from '../data-access/maps.events';
           <span class="text-xs font-semibold text-irb-muted">
             {{ map.workAreas.length }} cleaning · {{ map.noGoZones.length }} forbidden · {{ map.channels.length }} paths
           </span>
-          <a routerLink="/map/wizard" [queryParams]="{ mapId: map.id }" class="irb-btn-primary min-h-12 px-4 text-sm">
-            + Add Zone
-          </a>
+          <div class="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              [attr.aria-label]="'Delete map ' + map.name"
+              [attr.aria-expanded]="deleteMapOpen() === map.id"
+              class="irb-touch flex h-12 w-12 cursor-pointer items-center justify-center rounded-2xl border-0 bg-irb-danger-soft text-irb-danger"
+              (click)="toggleDeleteMap(map.id)"
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                class="h-5 w-5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"
+                />
+              </svg>
+            </button>
+            <a routerLink="/map/wizard" [queryParams]="{ mapId: map.id }" class="irb-btn-primary min-h-12 px-4 text-sm">
+              + Add Zone
+            </a>
+          </div>
         </div>
+
+        @if (deleteMapOpen() === map.id) {
+          <div class="irb-card flex flex-col gap-3" role="group" aria-label="Delete map">
+            @if (isActiveMap(map.id)) {
+              <p class="m-0 text-sm text-irb-text">
+                The robot uses <strong>{{ map.name }}</strong> to clean, so this map cannot be deleted. You can delete
+                its zones below.
+              </p>
+              <button type="button" class="irb-btn-charcoal min-h-12 text-sm" (click)="deleteMapOpen.set(null)">
+                OK
+              </button>
+            } @else {
+              <p class="m-0 text-sm text-irb-text">
+                Delete <strong>{{ map.name }}</strong> with all its zones and paths? This cannot be undone.
+              </p>
+              <div class="flex gap-2">
+                <button
+                  type="button"
+                  class="irb-btn-charcoal min-h-12 flex-1 text-sm"
+                  (click)="deleteMapOpen.set(null)"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  class="irb-touch min-h-12 flex-1 cursor-pointer rounded-2xl border-0 bg-red-600 px-4 text-sm font-bold text-white"
+                  (click)="deleteMap(map.id)"
+                >
+                  Delete map
+                </button>
+              </div>
+            }
+          </div>
+        }
 
         <irb-map-canvas
           [height]="320"
@@ -126,6 +184,8 @@ export class MapsPage implements OnInit {
   private readonly link = inject(RobotLink);
 
   protected newMapName = '';
+  /** Id of the map whose delete question is open. */
+  protected readonly deleteMapOpen = signal<string | null>(null);
 
   protected readonly canvasAreas = computed(() =>
     (this.mapsStore.selected()?.workAreas ?? []).map((a) => ({
@@ -183,6 +243,19 @@ export class MapsPage implements OnInit {
     if (!name || !robot) return;
     this.dispatcher.dispatch(mapsPageEvents.createSubmitted({ robotId: robot.id, name }));
     this.newMapName = '';
+  }
+
+  protected isActiveMap(id: string): boolean {
+    return this.session.activeRobot()?.activeMapId === id;
+  }
+
+  protected toggleDeleteMap(id: string): void {
+    this.deleteMapOpen.update((open) => (open === id ? null : id));
+  }
+
+  protected deleteMap(id: string): void {
+    this.deleteMapOpen.set(null);
+    this.dispatcher.dispatch(mapsPageEvents.deleteClicked(id));
   }
 
   protected deleteArea(mapId: string, areaId: string): void {

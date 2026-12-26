@@ -136,6 +136,35 @@ describe('MapsPage', () => {
     );
   });
 
+  function button(label: string): HTMLButtonElement | undefined {
+    return Array.from<HTMLButtonElement>(fixture.nativeElement.querySelectorAll('button')).find(
+      (b) => b.getAttribute('aria-label') === label || b.textContent?.trim() === label,
+    );
+  }
+
+  it('deletes a map only after the question is confirmed', () => {
+    selectedSignal.set({ ...sampleMap, id: 'map-2', name: 'Beneden' });
+    fixture.detectChanges();
+    const deleteEvent = mapsPageEvents.deleteClicked('map-2');
+
+    button('Delete map Beneden')!.click();
+    fixture.detectChanges();
+    expect(mockDispatcher.dispatch).not.toHaveBeenCalledWith(deleteEvent);
+
+    button('Delete map')!.click();
+    fixture.detectChanges();
+    expect(mockDispatcher.dispatch).toHaveBeenCalledWith(deleteEvent);
+    expect(button('Delete map')).toBeUndefined();
+  });
+
+  it('explains why the map the robot uses cannot be deleted', () => {
+    button('Delete map Ground floor')!.click();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('this map cannot be deleted');
+    expect(button('Delete map')).toBeUndefined();
+  });
+
   it('auto-selects a map when none is selected and maps list loads', () => {
     selectedSignal.set(null);
     mapsSignal.set([

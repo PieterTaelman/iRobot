@@ -1,7 +1,7 @@
 import { inject } from '@angular/core';
 import { signalStore, withState } from '@ngrx/signals';
 import { Events, on, withEventHandlers, withReducer } from '@ngrx/signals/events';
-import { switchMap } from 'rxjs';
+import { of, switchMap } from 'rxjs';
 import { robotHubEvents } from '../../../core/realtime/robot-hub.events';
 import { withApiErrors } from '../../../core/state/with-api-errors';
 import { MapDetail, MapSummary } from './map.models';
@@ -155,6 +155,10 @@ export const MapsStore = signalStore(
     ),
     refreshOnHub$: events.on(robotHubEvents.mapChanged).pipe(
       switchMap(({ payload }) => {
+        if (payload.kind === 'Deleted') {
+          // Asking the server for a deleted map would only give a "not found" error.
+          return of(mapsApiEvents.deleted(payload.mapId));
+        }
         if (store.selected()?.id === payload.mapId) {
           return api.getMap(payload.mapId).pipe(
             store.mapApiResponse({

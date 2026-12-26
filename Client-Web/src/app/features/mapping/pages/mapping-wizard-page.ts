@@ -4,6 +4,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Dispatcher, Events } from '@ngrx/signals/events';
 import { MessageService } from '@openng/optimus-ui/api';
 import { Subscription } from 'rxjs';
+import { LandscapeStage } from '../../../core/device/landscape-stage';
 import { WakeLockService } from '../../../core/device/wake-lock';
 import { ActiveRobotSession } from '../../../core/robot-link/active-robot-session';
 import { RobotLink } from '../../../core/robot-link/robot-link';
@@ -40,18 +41,22 @@ const ZONE_TYPE_OPTIONS: readonly ZoneTypeOption[] = [
 const STALE_POSE_IGNORE_MS = 250;
 const REC_DONE_FALLBACK_MS = 1500;
 
-/** Full-screen Navimow-style guided zone creation wizard using the dual single-axis joysticks. */
+/**
+ * Full-screen Navimow-style guided zone creation wizard using the dual single-axis joysticks.
+ * Only the driving step is landscape on an upright phone (see LandscapeStage): the form before it needs the keyboard,
+ * and the phone always shows that upright.
+ */
 @Component({
   selector: 'irb-mapping-wizard-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, RouterLink, MapCanvas, DualJoystick],
   host: {
-    class: 'block h-dvh w-full overflow-hidden',
+    class: 'block h-full w-full overflow-hidden',
     '(window:resize)': 'onResize()',
     '(document:visibilitychange)': 'onVisibilityChange()',
   },
   template: `
-    <div class="irb-grid-bg relative h-dvh w-full overflow-hidden">
+    <div class="irb-grid-bg relative h-full w-full overflow-hidden">
       <!-- Live blueprint map background -->
       <div class="absolute inset-0">
         <irb-map-canvas
@@ -68,8 +73,8 @@ const REC_DONE_FALLBACK_MS = 1500;
       </div>
 
       @if (step() === 'start') {
-        <div class="relative z-20 flex h-full flex-col items-center justify-center p-4">
-          <div class="irb-card flex w-full max-w-sm flex-col gap-4 p-5 shadow-xl">
+        <div class="relative z-20 flex h-full flex-col items-center overflow-y-auto p-4">
+          <div class="irb-card my-auto flex w-full max-w-sm flex-col gap-4 p-5 shadow-xl">
             <div class="flex items-center justify-between">
               <h1 class="m-0 font-display text-xl font-bold text-irb-text">Create Zone</h1>
               <a
@@ -161,21 +166,34 @@ const REC_DONE_FALLBACK_MS = 1500;
       } @else if (step() === 'record') {
         <!-- Top recording overlay bar with always-visible guidance / almost-closed banner -->
         <div
-          class="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-col gap-2 px-3 pt-[calc(0.75rem+env(safe-area-inset-top))]"
+          class="pointer-events-none fixed inset-x-0 top-0 z-20 pt-[calc(0.75rem+var(--irb-safe-top))] pr-[calc(0.75rem+var(--irb-safe-right))] pl-[calc(0.75rem+var(--irb-safe-left))]"
         >
           <div class="flex items-center justify-between gap-2">
             <div
-              class="pointer-events-auto flex items-center gap-2 rounded-full bg-irb-ok-soft px-3.5 py-2 text-xs font-bold text-irb-ok shadow-sm"
+              class="pointer-events-auto flex shrink-0 items-center gap-2 rounded-full bg-irb-ok-soft px-3.5 py-2 text-xs font-bold text-irb-ok shadow-sm"
             >
               <span class="h-2 w-2 rounded-full bg-irb-ok"></span>
               <span>{{ recKindLabel() }}</span>
               <span class="text-irb-text tabular-nums">({{ recordingStatus().displayPoints.length }})</span>
             </div>
 
-            <div class="pointer-events-auto flex items-center gap-2">
+            <div
+              role="status"
+              aria-live="polite"
+              class="pointer-events-none min-w-0 rounded-2xl px-4 py-2 text-center text-xs font-semibold shadow-sm backdrop-blur-md transition-colors"
+              [class.bg-irb-ok]="recordingStatus().canSave"
+              [class.text-white]="recordingStatus().canSave"
+              [class.shadow-lg]="recordingStatus().canSave"
+              [class.bg-irb-panel/92]="!recordingStatus().canSave"
+              [class.text-irb-text]="!recordingStatus().canSave"
+            >
+              {{ recordingStatus().hint }}
+            </div>
+
+            <div class="pointer-events-auto flex shrink-0 items-center gap-2">
               <button
                 type="button"
-                class="irb-touch min-h-11 cursor-pointer rounded-full border border-irb-border bg-irb-panel/92 px-3.5 text-xs font-semibold text-irb-text shadow-sm backdrop-blur-md"
+                class="irb-touch min-h-12 cursor-pointer rounded-full border border-irb-border bg-irb-panel/92 px-3.5 text-xs font-semibold text-irb-text shadow-sm backdrop-blur-md"
                 (click)="restartRecording()"
               >
                 Reset start
@@ -183,7 +201,7 @@ const REC_DONE_FALLBACK_MS = 1500;
               <button
                 type="button"
                 aria-label="Cancel recording"
-                class="irb-icon-btn is-dark h-11 w-11 min-w-11 min-h-11 rounded-full"
+                class="irb-icon-btn is-dark h-12 w-12 rounded-full"
                 (click)="cancelRecording()"
               >
                 <svg
@@ -199,41 +217,12 @@ const REC_DONE_FALLBACK_MS = 1500;
               </button>
             </div>
           </div>
-
-          <div
-            role="status"
-            aria-live="polite"
-            class="mx-auto max-w-md rounded-full px-4 py-2 text-center text-xs font-semibold shadow-sm backdrop-blur-md transition-colors"
-            [class.bg-irb-ok]="recordingStatus().canSave"
-            [class.text-white]="recordingStatus().canSave"
-            [class.shadow-lg]="recordingStatus().canSave"
-            [class.bg-irb-panel/92]="!recordingStatus().canSave"
-            [class.text-irb-text]="!recordingStatus().canSave"
-          >
-            {{ recordingStatus().hint }}
-          </div>
         </div>
 
-        <!-- Bottom controls: Create & Save button + Dual joysticks -->
+        <!-- The sticks sit in the bottom corners; the save button fits between them -->
         <div
-          class="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col gap-3 px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:px-10"
+          class="pointer-events-none fixed inset-x-0 bottom-0 z-20 pr-[calc(1.5rem+var(--irb-safe-right))] pb-[calc(1.5rem+var(--irb-safe-bottom))] pl-[calc(1.5rem+var(--irb-safe-left))]"
         >
-          <div class="pointer-events-auto mx-auto flex items-center justify-center">
-            <button
-              type="button"
-              class="irb-touch min-h-12 cursor-pointer rounded-full border-0 px-6 text-sm font-bold transition-all disabled:cursor-not-allowed disabled:opacity-50"
-              [class.bg-irb-ok]="recordingStatus().canSave && !savingZone()"
-              [class.text-white]="recordingStatus().canSave && !savingZone()"
-              [class.shadow-lg]="recordingStatus().canSave && !savingZone()"
-              [class.bg-irb-charcoal]="!recordingStatus().canSave || savingZone()"
-              [class.text-white]="!recordingStatus().canSave || savingZone()"
-              [disabled]="!recordingStatus().canSave || savingZone()"
-              (click)="finishRecording()"
-            >
-              {{ saveButtonLabel() }}
-            </button>
-          </div>
-
           <div class="pointer-events-auto mx-auto w-full max-w-5xl">
             <irb-dual-joystick
               [size]="joystickSize()"
@@ -242,10 +231,27 @@ const REC_DONE_FALLBACK_MS = 1500;
             />
           </div>
         </div>
+        <div
+          class="pointer-events-none fixed inset-x-0 bottom-[calc(1.5rem+var(--irb-safe-bottom))] z-20 flex justify-center"
+        >
+          <button
+            type="button"
+            class="irb-touch pointer-events-auto min-h-12 cursor-pointer rounded-full border-0 px-6 text-sm font-bold transition-all disabled:cursor-not-allowed disabled:opacity-50"
+            [class.bg-irb-ok]="recordingStatus().canSave && !savingZone()"
+            [class.text-white]="recordingStatus().canSave && !savingZone()"
+            [class.shadow-lg]="recordingStatus().canSave && !savingZone()"
+            [class.bg-irb-charcoal]="!recordingStatus().canSave || savingZone()"
+            [class.text-white]="!recordingStatus().canSave || savingZone()"
+            [disabled]="!recordingStatus().canSave || savingZone()"
+            (click)="finishRecording()"
+          >
+            {{ saveButtonLabel() }}
+          </button>
+        </div>
       } @else {
         <!-- Add more / Save & Dock overlay -->
         <div
-          class="pointer-events-none fixed inset-x-0 top-0 z-20 flex items-center justify-between px-4 pt-[calc(0.75rem+env(safe-area-inset-top))]"
+          class="pointer-events-none fixed inset-x-0 top-0 z-20 flex items-center justify-between gap-2 px-4 pt-[calc(0.75rem+env(safe-area-inset-top))]"
         >
           <div
             class="pointer-events-auto rounded-full bg-irb-panel/92 px-4 py-2 text-xs font-semibold text-irb-text shadow-sm backdrop-blur-md"
@@ -270,7 +276,9 @@ const REC_DONE_FALLBACK_MS = 1500;
           </a>
         </div>
 
-        <div class="fixed right-4 bottom-[calc(1.5rem+env(safe-area-inset-bottom))] z-20 flex w-52 flex-col gap-2.5">
+        <div
+          class="fixed right-4 bottom-[calc(1.5rem+env(safe-area-inset-bottom))] z-20 grid w-52 gap-2.5 [@media(max-height:480px)]:w-[27rem] [@media(max-height:480px)]:grid-cols-2"
+        >
           <button type="button" class="irb-btn-primary w-full shadow-lg" (click)="saveAndDock()">
             Save &amp; Dock
           </button>
@@ -299,6 +307,7 @@ export class MappingWizardPage implements OnInit, OnDestroy {
   private readonly link = inject(RobotLink);
   private readonly wakeLock = inject(WakeLockService);
   private readonly settings = inject(AppSettingsStore);
+  private readonly stage = inject(LandscapeStage);
   protected readonly session = inject(ActiveRobotSession);
   protected readonly mapsStore = inject(MapsStore);
   private readonly subs = new Subscription();
@@ -310,8 +319,9 @@ export class MappingWizardPage implements OnInit, OnDestroy {
   protected readonly robotRecordedPoints = signal<GeoPoint[]>([]);
   protected readonly telemetryPoints = signal<GeoPoint[]>([]);
   protected readonly savingZone = signal(false);
-  protected readonly joystickSize = signal(this.computeJoystickSize());
+  protected readonly joystickSize = computed(() => this.computeJoystickSize());
   protected zoneName = '';
+  private readonly viewport = signal(this.readViewport());
 
   private driveTimer?: ReturnType<typeof setInterval>;
   private recDoneFallbackTimer?: ReturnType<typeof setTimeout>;
@@ -399,6 +409,8 @@ export class MappingWizardPage implements OnInit, OnDestroy {
   });
 
   constructor() {
+    effect(() => this.stage.setLandscapePage(this.step() === 'record'));
+
     this.lastSeenError = this.link.lastError();
     effect(() => {
       const err = this.link.lastError();
@@ -510,13 +522,19 @@ export class MappingWizardPage implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.stopDrive();
+    if (this.step() === 'record') {
+      // Without this the robot keeps recording: it then refuses updates and never goes to sleep.
+      this.link.sendDrive(0, 0);
+      void this.link.sendMapping('rec.cancel');
+    }
+    this.stage.setLandscapePage(false);
     this.clearRecDoneFallback();
     this.subs.unsubscribe();
     void this.wakeLock.release();
   }
 
   protected onResize(): void {
-    this.joystickSize.set(this.computeJoystickSize());
+    this.viewport.set(this.readViewport());
   }
 
   protected onVisibilityChange(): void {
@@ -710,9 +728,12 @@ export class MappingWizardPage implements OnInit, OnDestroy {
   }
 
   private computeJoystickSize(): number {
-    if (typeof window === 'undefined') {
-      return 164;
-    }
-    return window.innerWidth < 460 ? 140 : 168;
+    const { width, height } = this.viewport();
+    const [pageWidth, pageHeight] = this.stage.rotated() ? [height, width] : [width, height];
+    return pageWidth < 460 ? 140 : pageHeight < 520 ? 156 : 168;
+  }
+
+  private readViewport(): { width: number; height: number } {
+    return { width: window.innerWidth, height: window.innerHeight };
   }
 }
