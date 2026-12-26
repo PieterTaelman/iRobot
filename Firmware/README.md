@@ -10,8 +10,8 @@ Phase 2 spike firmware and shared `RoombaOI` library.
 - `src/ui/Core2Ui.*` — 320×240 M5Stack Core2 touch display, see [Screens](#screens), and buzzer alerts.
 - `src/main.cpp` — Phase 2 spike: 66 Hz Safe-mode control loop, touch-screen emergency stop, packet 100 sensor readout,
   beep test, Wi-Fi heap budget check.
-- `src/tag/`, `lib/TagFinder/` — finds the dog's Bluetooth tag and follows its signal, see
-  [Dog radar](#dog-radar).
+- `src/tag/`, `lib/TagFinder/` — finds Bluetooth tags and follows their signal, see
+  [Radar](#radar).
 - `test/` — native unit tests (`pio test -e native`).
 
 ## Pins (§3.1)
@@ -52,7 +52,7 @@ again after the last one. The dots below the title show which page is open.
 
 | Tab | Pages |
 |---|---|
-| **Home** | **Status** (battery, robot, Wi-Fi, who controls it, last message), **Dog radar** (see [below](#dog-radar)), **Sensors** (bumper, wheel drop, cliff, mode, voltage), **Position** (X, Y, distance driven, encoders) |
+| **Home** | **Status** (battery, robot, Wi-Fi, who controls it, last message), **Radar** (see [below](#radar)), **Sensors** (bumper, wheel drop, cliff, mode, voltage), **Position** (X, Y, distance driven, encoders) |
 | **Tools** | **Actions** (beep, set home, reset the robot, Wi-Fi setup), **USB** (connection to the robot, power), **System** (version, address, memory) |
 
 While the robot moves, the red stop screen replaces every page, see [Emergency stop](#emergency-stop).
@@ -64,22 +64,22 @@ While the robot moves, the red stop screen replaces every page, see [Emergency s
 - A page is drawn in memory (PSRAM) first. Then only the changed parts go to the display, in small strips, because the USB
   module shares its SPI bus.
 
-## Dog radar
+## Radar
 
-The goal is that the robot only drives while the dog is outside. The dog wears a Fresh 'n Rebel tag that works with
-Apple Find My. The page **Dog radar** only shows how strong the signal is. It does not decide yet whether the robot may
-drive.
+The page **Radar** shows which Bluetooth tags that work with Apple Find My are near, and how strong their signal is. It does
+not decide whether the robot may drive.
 
 **Start** turns the scan on, **Pause** turns it off. The robot is in the middle of four rings:
 
-- The ring where the dog's tag is lights up, and the tag gets an orange dot. The limits between the rings are the same as in
-  the app (`lib/TagFinder/src/Radar.h` and `tag-zone.ts`): -60, -72 and -84 dBm. They are estimates.
-- Every other tag gets a grey dot. After 30 seconds without a signal a dot disappears.
+- A tag that told its brand, like the Fresh 'n Rebel tag, gets an orange dot and its ring lights up. The limits between
+  the rings are the same as in the app (`lib/TagFinder/src/Radar.h` and `tag-zone.ts`): -60, -72 and -84 dBm. They are
+  estimates.
+- Every other tag gets a grey dot, for example an AirTag or a phone. After 30 seconds without a signal a dot disappears.
 - Only the distance from the middle means something. Bluetooth does not know the direction, so the place on the ring is
   made up from the number of the tag.
 - A tag that is locked in the app is not special here, because the phone keeps that choice.
 
-The names and the strength in dBm are on the radar page in the app. Use those to measure inside and outside.
+The names and the strength in dBm are on the radar page in the app.
 
 How it works: the tag changes its Bluetooth address regularly, so the Core2 connects once to every new Find My address
 with a signal of at least -85 dBm and reads the brand. After that it only listens. It cannot tell two tags of the same
@@ -93,12 +93,18 @@ update, and it is not available during Wi-Fi setup. Check **Free memory** on **T
 It starts only with at least 50 KB of free internal memory. Otherwise the page shows **Bluetooth not started** with the
 reason and the free memory below it.
 
-No signal must never count as "outside": an empty battery looks the same.
+No signal does not mean that a tag is far away: an empty battery looks the same.
 
-The radar page in the app (`/radar`) shows the same scan. It can start and stop it with the message `tag.scan`. The Core2 reports every second in a `tag` message whether the
-scan runs, and up to 10 tags: the dog's tag first, then the strongest others of the last 30 seconds, with their brand if
-they told it and the kind of device (`model`). The `id` is made from the Bluetooth address, so it is the same in every
-scan until the address changes. The strength in this list is smoothed.
+The radar page in the app (`/radar`) shows the same scan. It can start and stop it with the message `tag.scan`. The Core2
+reports every second in a `tag` message whether the scan runs, and up to 10 tags: the Rebel tag first, then the strongest
+others of the last 30 seconds. The strength in this list is smoothed. Per tag it sends:
+
+- `id`: made from the Bluetooth address, so it is the same in every scan until the address changes.
+- `kind`: `named` when the tag told its brand (in `name`), otherwise `unknown`.
+- `model`: `accessory`, `airtag`, `airpods` or `apple`.
+- `mac`: the Bluetooth address.
+- `bat`: the battery as the tag reports it, 0 full, 1 medium, 2 low, 3 very low. Left out when the tag does not tell it.
+- `away`: `true` when the tag is away from its owner's phone.
 
 ## Update over Wi-Fi
 

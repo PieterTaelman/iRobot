@@ -9,7 +9,7 @@
 
 namespace irb {
 
-/// Listens for the dog's Bluetooth tag in its own task on the network core, so the control loop never waits for it.
+/// Listens for Bluetooth tags in its own task on the network core, so the control loop never waits for it.
 /// Bluetooth starts at the first start(), because it takes memory that the robot does not need otherwise.
 class TagScanner {
 public:

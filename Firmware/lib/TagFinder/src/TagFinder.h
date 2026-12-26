@@ -1,5 +1,5 @@
 #pragma once
-// Recognises the dog's Bluetooth tag and follows its signal. Pure logic, no radio, so it is tested natively.
+// Recognises Bluetooth tags and follows their signal. Pure logic, no radio, so it is tested natively.
 //
 // A Find My tag changes its Bluetooth address all the time, so the address alone does not tell whose tag it is.
 // The brand can be read over a short connection. So every new address is asked for its brand once, and after that
@@ -26,8 +26,21 @@ Frame findMyFrame(const uint8_t* data, size_t len);
 /// What sends the message. Apple writes this in two bits of the status byte, see AirGuard (github.com/seemoo-lab/AirGuard).
 enum class Model : uint8_t { AppleDevice = 0, AirTag = 1, Accessory = 2, AirPods = 3 };
 
-/// Only for data that findMyFrame() accepts. A message without a status byte counts as an accessory, like the dog's tag.
+/// Only for data that findMyFrame() accepts. A message without a status byte counts as an accessory, like the Rebel tag.
 Model findMyModel(const uint8_t* data, size_t len);
+
+/// What one message tells besides the address.
+struct Advert {
+    Model model = Model::Accessory;
+    int8_t battery = -1;  // 0 full, 1 medium, 2 low, 3 very low, -1 when the message does not tell it
+    bool away = false;    // away from its owner's phone
+};
+
+/// Only for data that findMyFrame() accepts.
+Advert findMyAdvert(const uint8_t* data, size_t len);
+
+/// The Bluetooth address the way phones write it, such as "D4:12:AB:00:11:22".
+std::string addressText(uint64_t address);
 
 /// True for the brand text of the tag, "Fresh 'n Rebel B.V." with zero bytes behind it.
 bool isRebelBrand(const std::string& brand);
@@ -43,7 +56,8 @@ enum class CheckResult : uint8_t { Ours, Other, Failed };
 /// One tag that was heard, for the list in the app.
 struct Nearby {
     uint32_t id = 0;  // made from the address, so it stays the same until the tag changes its address
-    Model model = Model::Accessory;
+    uint64_t address = 0;
+    Advert advert;  // from the last message, because the battery and the distance to the phone change
     Verdict verdict = Verdict::Unknown;
     char brand[24] = "";  // empty while the tag did not tell it
     int rssi = 0;         // smoothed, because single measurements jump up and down
@@ -70,7 +84,7 @@ public:
     static constexpr uint32_t kForgetMs = 30UL * 60UL * 1000UL;
 
     /// Call for every Find My advertisement. Returns the verdict on this address so far.
-    Verdict seen(uint64_t address, int rssi, uint32_t nowMs, Model model = Model::Accessory);
+    Verdict seen(uint64_t address, int rssi, uint32_t nowMs, Advert advert = {});
 
     /// Starts counting again, but keeps the brands. So a tag has its name at once in the next scan.
     void newScan();
@@ -102,7 +116,7 @@ private:
         uint8_t attempts;
         uint32_t lastSeenMs;
         uint32_t lastAttemptMs;
-        Model model;
+        Advert advert;
         int attemptRssi;
         bool counted;  // our tag, and already part of recognised_
         float smoothRssi;

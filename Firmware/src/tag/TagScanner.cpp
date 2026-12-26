@@ -20,7 +20,7 @@ constexpr uint32_t kMinFreeHeap = 50 * 1024;
 struct Sighting {
     uint64_t address;
     int8_t rssi;
-    tag::Model model;
+    tag::Advert advert;
 };
 
 QueueHandle_t g_sightings = nullptr;
@@ -34,7 +34,7 @@ class ScanCallbacks : public NimBLEScanCallbacks {
         const auto* bytes = reinterpret_cast<const uint8_t*>(data.data());
         if (tag::findMyFrame(bytes, data.size()) == tag::Frame::None) return;
         const Sighting s{static_cast<uint64_t>(device->getAddress()), device->getRSSI(),
-                         tag::findMyModel(bytes, data.size())};
+                         tag::findMyAdvert(bytes, data.size())};
         xQueueSend(g_sightings, &s, 0);
     }
 };
@@ -136,7 +136,7 @@ void TagScanner::run() {
 void TagScanner::readSightings() {
     Sighting s;
     while (xQueueReceive(g_sightings, &s, 0) == pdTRUE) {
-        tracker_.seen(s.address, s.rssi, millis(), s.model);
+        tracker_.seen(s.address, s.rssi, millis(), s.advert);
     }
 }
 
