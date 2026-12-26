@@ -91,17 +91,17 @@ test('recording a zone is landscape on an upright phone, with every control on t
   await expect(page.getByRole('button', { name: 'Save & Dock' })).toBeInViewport({ ratio: 1 });
 });
 
-test('deletes a map after a question, but not the map the robot uses', async ({ page }) => {
+test('deletes every map after a question, also the one the robot cleans with', async ({ page }) => {
   await fakeBackend(page);
   await page.goto('/map');
-
-  await page.getByRole('button', { name: 'Delete map Ground floor' }).click();
-  await expect(page.getByText('this map cannot be deleted')).toBeVisible();
 
   await page.getByRole('button', { name: 'Beneden (v1)' }).click();
   await page.getByRole('button', { name: 'Delete map Beneden' }).click();
   await page.getByRole('button', { name: 'Delete map', exact: true }).click();
 
   await expect(page.getByRole('button', { name: 'Beneden (v1)' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Delete map Ground floor' })).toBeVisible();
+  await page.getByRole('button', { name: 'Delete map Ground floor' }).click();
+  await expect(page.getByText('It cannot clean until you create a new map.')).toBeVisible();
+  await page.getByRole('button', { name: 'Delete map', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Ground floor (v1)' })).toHaveCount(0);
 });

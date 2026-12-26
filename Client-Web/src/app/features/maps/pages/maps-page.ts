@@ -86,35 +86,32 @@ import { mapsPageEvents } from '../data-access/maps.events';
 
         @if (deleteMapOpen() === map.id) {
           <div class="irb-card flex flex-col gap-3" role="group" aria-label="Delete map">
+            <p class="m-0 text-sm text-irb-text">
+              Delete <strong>{{ map.name }}</strong> with all its zones and paths? This cannot be undone.
+            </p>
             @if (isActiveMap(map.id)) {
               <p class="m-0 text-sm text-irb-text">
-                The robot uses <strong>{{ map.name }}</strong> to clean, so this map cannot be deleted. You can delete
-                its zones below.
+                The robot cleans with this map. If it is cleaning now, it stops.
+                @if (nextMapName(map.id); as next) {
+                  After this it uses <strong>{{ next }}</strong>.
+                } @else {
+                  It cannot clean until you create a new map.
+                }
+                Schedules for these zones will no longer start.
               </p>
-              <button type="button" class="irb-btn-charcoal min-h-12 text-sm" (click)="deleteMapOpen.set(null)">
-                OK
-              </button>
-            } @else {
-              <p class="m-0 text-sm text-irb-text">
-                Delete <strong>{{ map.name }}</strong> with all its zones and paths? This cannot be undone.
-              </p>
-              <div class="flex gap-2">
-                <button
-                  type="button"
-                  class="irb-btn-charcoal min-h-12 flex-1 text-sm"
-                  (click)="deleteMapOpen.set(null)"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  class="irb-touch min-h-12 flex-1 cursor-pointer rounded-2xl border-0 bg-red-600 px-4 text-sm font-bold text-white"
-                  (click)="deleteMap(map.id)"
-                >
-                  Delete map
-                </button>
-              </div>
             }
+            <div class="flex gap-2">
+              <button type="button" class="irb-btn-charcoal min-h-12 flex-1 text-sm" (click)="deleteMapOpen.set(null)">
+                Cancel
+              </button>
+              <button
+                type="button"
+                class="irb-touch min-h-12 flex-1 cursor-pointer rounded-2xl border-0 bg-red-600 px-4 text-sm font-bold text-white"
+                (click)="deleteMap(map.id)"
+              >
+                Delete map
+              </button>
+            </div>
           </div>
         }
 
@@ -247,6 +244,12 @@ export class MapsPage implements OnInit {
 
   protected isActiveMap(id: string): boolean {
     return this.session.activeRobot()?.activeMapId === id;
+  }
+
+  /** The server lets the first other map take over, in the order of this list. */
+  protected nextMapName(id: string): string | null {
+    const robotId = this.session.activeRobot()?.id;
+    return this.mapsStore.maps().find((m) => m.id !== id && m.robotId === robotId)?.name ?? null;
   }
 
   protected toggleDeleteMap(id: string): void {

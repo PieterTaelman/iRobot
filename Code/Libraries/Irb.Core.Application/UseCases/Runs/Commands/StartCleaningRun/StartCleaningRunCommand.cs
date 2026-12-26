@@ -43,7 +43,7 @@ public sealed class StartCleaningRunHandler(
 
         if (robot.ActiveMapId is null)
         {
-            throw new DomainException("The robot does not have an active map selected.");
+            throw new DomainException("There is no map to clean with. Create a map first.");
         }
 
         var map = await mapRepository.GetByIdAsync(robot.ActiveMapId.Value, cancellationToken)

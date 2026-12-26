@@ -59,11 +59,6 @@ public sealed class RunsAndGatewayTests
             ct)).Content.ReadFromJsonAsync<MapDetailResponse>(JsonOptions, ct))!;
         var areaId = map.WorkAreas[0].Id;
 
-        await _client.PutAsJsonAsync(
-            $"/api/v1/robots/{robot.Id}/active-map",
-            new SetActiveMapRequest(map.Id, robot.RowVersion),
-            ct);
-
         // Connect fake robot over /ws/robot using TestServer's WebSocket client.
         var wsClient = _factory.Server.CreateWebSocketClient();
         using var socket = await wsClient.ConnectAsync(new Uri("ws://localhost/ws/robot"), ct);
@@ -241,6 +236,15 @@ public sealed class RunsAndGatewayTests
         finished.Bumps.ShouldBe(2);
         finished.CoveragePercent.ShouldBe(96.2);
         finished.Trail.Count.ShouldBe(3);
+
+        // Deleting the only map also empties the map on the robot, and cleaning is refused.
+        (await _client.DeleteAsync($"/api/v1/maps/{map.Id}", ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        var cleared = await ReceiveJsonAsync(socket, ct);
+        cleared.GetProperty("t").GetString().ShouldBe("map.sync");
+        cleared.GetProperty("map").GetProperty("version").GetInt32().ShouldBe(0);
+        cleared.GetProperty("map").GetProperty("workAreas").GetArrayLength().ShouldBe(0);
+        var refused = await _client.PostAsJsonAsync("/api/v1/runs", new StartCleaningRunRequest(robot.Id, [areaId], true), ct);
+        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
 
         await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "done", ct);
     }

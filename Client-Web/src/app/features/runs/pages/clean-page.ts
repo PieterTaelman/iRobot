@@ -449,6 +449,11 @@ export class CleanPage implements OnInit {
 
     effect(() => {
       const map = this.mapsStore.selected();
+      // Zones of a deleted or other map must not stay chosen, because the server refuses them.
+      const known = this.selectedAreaIds().filter((id) => map?.workAreas.some((a) => a.id === id));
+      if (known.length < this.selectedAreaIds().length) {
+        this.selectedAreaIds.set(known);
+      }
       if (map && this.selectedAreaIds().length === 0 && map.workAreas.length > 0) {
         const defaults = map.workAreas.filter((a) => a.cleanByDefault).map((a) => a.id);
         this.selectedAreaIds.set(defaults.length > 0 ? defaults : [map.workAreas[0].id]);
