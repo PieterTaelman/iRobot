@@ -3,9 +3,10 @@
 // Pure logic, no I/O, so the stop rules are tested natively. Core2Ui only draws the result.
 //
 // Rules:
-// - Robot moving: the whole screen is the stop target.
-// - Robot standing still: the red STOP bar is on every page and works on touch-down.
+// - Robot moving, or perhaps still moving (see StopScreen): the whole screen is the stop target.
+// - Robot standing still: no stop on the screen, so the pages can use all of it. The side button always stops.
 // - Stopped: only a new press, held on the release button, releases the stop.
+// - Two tabs hold the pages. The arrows go to the previous and next page of the open tab, and round again at the end.
 // - Normal buttons work when the finger is lifted inside the button. Sliding off cancels.
 
 #include <cstddef>
@@ -25,21 +26,34 @@ struct TouchPoint {
     bool justPressed = false;
 };
 
-enum class Page : uint8_t { Home, Details, Tag, Tests, ConfirmReset, ConfirmWifi, ConfirmHome, Moving, Stopped };
+enum class Page : uint8_t {
+    // Pages with tabs, in the order of kTabs.
+    Status,
+    Radar,
+    Sensors,
+    Position,
+    Actions,
+    Usb,
+    System,
+    // Pages that fill the screen.
+    ConfirmReset,
+    ConfirmWifi,
+    ConfirmHome,
+    Moving,
+    Stopped,
+};
 
 enum class Button : uint8_t {
     None,
     TabHome,
-    TabDetails,
-    TabTag,
-    TabTests,
+    TabTools,
+    Previous,
+    Next,
     Beep,
     Reset,
     Wifi,
     SetHome,
     TagToggle,
-    TagInside,
-    TagOutside,
     Cancel,
     Confirm,
     Release,
@@ -54,28 +68,43 @@ enum class Action : uint8_t {
     WifiSetup,
     SetHome,
     TagToggle,
-    TagInside,
-    TagOutside,
     Click,
     Refused,
 };
 
-constexpr Rect kTabHome{0, 0, 84, 44};
-constexpr Rect kTabDetails{85, 0, 94, 44};
-constexpr Rect kTabTag{180, 0, 62, 44};
-constexpr Rect kTabTests{243, 0, 77, 44};
-constexpr Rect kBeep{8, 52, 70, 92};
-constexpr Rect kSetHome{86, 52, 70, 92};
-constexpr Rect kReset{164, 52, 70, 92};
-constexpr Rect kWifi{242, 52, 70, 92};
-constexpr Rect kTagToggle{8, 126, 92, 48};
-constexpr Rect kTagInside{108, 126, 98, 48};
-constexpr Rect kTagOutside{214, 126, 98, 48};
-constexpr Rect kCancel{8, 104, 148, 68};
-constexpr Rect kConfirm{164, 104, 148, 68};
+constexpr Rect kTabHome{0, 0, 160, 42};
+constexpr Rect kTabTools{160, 0, 160, 42};
+constexpr Rect kPrevious{0, 42, 72, 42};
+constexpr Rect kNext{248, 42, 72, 42};
+constexpr Rect kBeep{8, 88, 148, 50};
+constexpr Rect kSetHome{164, 88, 148, 50};
+constexpr Rect kReset{8, 142, 148, 50};
+constexpr Rect kWifi{164, 142, 148, 50};
+constexpr Rect kTagToggle{240, 192, 72, 40};
+constexpr Rect kCancel{8, 120, 148, 92};
+constexpr Rect kConfirm{164, 120, 148, 92};
 constexpr Rect kRelease{20, 116, 280, 96};
-// Taller than the screen on purpose: the touch panel goes on below it, over the three printed circles.
-constexpr Rect kStopBar{0, 180, 320, 200};
+
+struct Tab {
+    Button button;
+    Rect rect;
+    Page first;
+    int pages;
+};
+
+constexpr Tab kTabs[] = {
+    {Button::TabHome, kTabHome, Page::Status, 4},
+    {Button::TabTools, kTabTools, Page::Actions, 3},
+};
+
+/// The tab that a page belongs to, or nullptr for a page that fills the screen.
+constexpr const Tab* tabOf(Page page) {
+    for (const Tab& tab : kTabs) {
+        const int number = static_cast<int>(page) - static_cast<int>(tab.first);
+        if (number >= 0 && number < tab.pages) return &tab;
+    }
+    return nullptr;
+}
 
 struct Status {
     bool stopped = false;
@@ -86,7 +115,7 @@ struct Status {
 class TouchScreen {
 public:
     static constexpr uint32_t kReleaseHoldMs = 1500;
-    /// A new page ignores its buttons for a moment, so a double tap cannot hit what just appeared. STOP always works.
+    /// A new page ignores its buttons for a moment, so a double tap cannot hit what just appeared. A stop always works.
     static constexpr uint32_t kPageGuardMs = 400;
 
     Page page() const { return page_; }
@@ -125,9 +154,13 @@ public:
         }
 
         const TouchPoint& p = points[0];
-        if (p.justPressed && pressed_ == Button::None && nowMs - pageSinceMs_ >= kPageGuardMs) {
-            pressed_ = hit(p);
-            pressedMs_ = nowMs;
+        if (p.justPressed && pressed_ == Button::None) {
+            const Button button = hit(p);
+            // Going to another page does no harm, so the guard would only make browsing slow.
+            if (navigates(button) || nowMs - pageSinceMs_ >= kPageGuardMs) {
+                pressed_ = button;
+                pressedMs_ = nowMs;
+            }
         } else if (pressed_ != Button::None && hit(p) != pressed_) {
             pressed_ = Button::None;
         }
@@ -140,12 +173,24 @@ public:
     }
 
 private:
+    static constexpr bool navigates(Button b) {
+        return b == Button::TabHome || b == Button::TabTools || b == Button::Previous || b == Button::Next;
+    }
+
+    /// `step` is 1 for the next page of the tab and -1 for the previous one.
+    static constexpr Page neighbour(Page page, int step) {
+        const Tab* tab = tabOf(page);
+        if (tab == nullptr) return page;
+        const int first = static_cast<int>(tab->first);
+        return static_cast<Page>(first + (static_cast<int>(page) - first + step + tab->pages) % tab->pages);
+    }
+
     void choosePage(const Status& status, uint32_t nowMs) {
         const bool confirmsTest = base_ == Page::ConfirmReset;
         const bool confirmsOther = base_ == Page::ConfirmWifi || base_ == Page::ConfirmHome;
         const bool interrupted = status.stopped || status.moving;
         if ((confirmsTest && (interrupted || !status.testsReady)) || (confirmsOther && interrupted)) {
-            base_ = Page::Tests;
+            base_ = Page::Actions;
         }
         const Page next = status.stopped ? Page::Stopped : status.moving ? Page::Moving : base_;
         if (next != page_) {
@@ -158,8 +203,7 @@ private:
     bool isStopTouch(const TouchPoint& p) const {
         if (page_ == Page::Moving) return true;
         // Already stopped: a touch next to the release button sends the stop once more, which is harmless.
-        if (page_ == Page::Stopped) return !kRelease.contains(p.x, p.y);
-        return kStopBar.contains(p.x, p.y);
+        return page_ == Page::Stopped && !kRelease.contains(p.x, p.y);
     }
 
     Button hit(const TouchPoint& p) const {
@@ -169,34 +213,29 @@ private:
             if (kCancel.contains(p.x, p.y)) return Button::Cancel;
             return kConfirm.contains(p.x, p.y) ? Button::Confirm : Button::None;
         }
-        if (kTabHome.contains(p.x, p.y)) return Button::TabHome;
-        if (kTabDetails.contains(p.x, p.y)) return Button::TabDetails;
-        if (kTabTag.contains(p.x, p.y)) return Button::TabTag;
-        if (kTabTests.contains(p.x, p.y)) return Button::TabTests;
-        if (page_ == Page::Tag) {
-            if (kTagToggle.contains(p.x, p.y)) return Button::TagToggle;
-            if (kTagInside.contains(p.x, p.y)) return Button::TagInside;
-            if (kTagOutside.contains(p.x, p.y)) return Button::TagOutside;
+        for (const Tab& tab : kTabs) {
+            if (tab.rect.contains(p.x, p.y)) return tab.button;
         }
-        if (page_ == Page::Tests) {
+        if (kPrevious.contains(p.x, p.y)) return Button::Previous;
+        if (kNext.contains(p.x, p.y)) return Button::Next;
+        if (page_ == Page::Radar && kTagToggle.contains(p.x, p.y)) return Button::TagToggle;
+        if (page_ == Page::Actions) {
             if (kBeep.contains(p.x, p.y)) return Button::Beep;
+            if (kSetHome.contains(p.x, p.y)) return Button::SetHome;
             if (kReset.contains(p.x, p.y)) return Button::Reset;
             if (kWifi.contains(p.x, p.y)) return Button::Wifi;
-            if (kSetHome.contains(p.x, p.y)) return Button::SetHome;
         }
         return Button::None;
     }
 
     Action tap(Button button) {
         switch (button) {
-            case Button::TabHome: base_ = Page::Home; return Action::Click;
-            case Button::TabDetails: base_ = Page::Details; return Action::Click;
-            case Button::TabTag: base_ = Page::Tag; return Action::Click;
+            case Button::TabHome: base_ = Page::Status; return Action::Click;
+            case Button::TabTools: base_ = Page::Actions; return Action::Click;
+            case Button::Previous: base_ = neighbour(base_, -1); return Action::Click;
+            case Button::Next: base_ = neighbour(base_, 1); return Action::Click;
             case Button::TagToggle: return Action::TagToggle;
-            case Button::TagInside: return Action::TagInside;
-            case Button::TagOutside: return Action::TagOutside;
-            case Button::TabTests:
-            case Button::Cancel: base_ = Page::Tests; return Action::Click;
+            case Button::Cancel: base_ = Page::Actions; return Action::Click;
             case Button::Beep: return testsReady_ ? Action::BeepTest : Action::Refused;
             case Button::Reset:
                 if (!testsReady_) return Action::Refused;
@@ -214,15 +253,15 @@ private:
                 const Action action = base_ == Page::ConfirmWifi   ? Action::WifiSetup
                                       : base_ == Page::ConfirmHome ? Action::SetHome
                                                                    : Action::SendReset;
-                base_ = Page::Tests;
+                base_ = Page::Actions;
                 return action;
             }
             default: return Action::None;
         }
     }
 
-    Page page_ = Page::Home;
-    Page base_ = Page::Home;  // page to go back to after Moving or Stopped
+    Page page_ = Page::Status;
+    Page base_ = Page::Status;  // page to go back to after Moving or Stopped
     Button pressed_ = Button::None;
     uint32_t pressedMs_ = 0;
     uint32_t pageSinceMs_ = 0;
@@ -277,6 +316,29 @@ private:
     uint16_t left_ = 0;
     uint16_t right_ = 0;
     uint32_t referenceMs_ = 0;
+    uint32_t lastMotionMs_ = 0;
+};
+
+/// Decides when the whole screen is the stop. While the robot stands still there is no other stop on the screen, so this
+/// stays on the safe side: a short break in the movement does not take the stop away.
+class StopScreen {
+public:
+    static constexpr uint32_t kStillMs = 3000;
+    /// Without sensor data nobody knows if a robot that was moving has stopped.
+    static constexpr uint32_t kUnknownMs = 10000;
+
+    bool update(bool moving, bool freshSensors, uint32_t nowMs) {
+        if (moving) {
+            shown_ = true;
+            lastMotionMs_ = nowMs;
+        } else if (nowMs - lastMotionMs_ >= (freshSensors ? kStillMs : kUnknownMs)) {
+            shown_ = false;
+        }
+        return shown_;
+    }
+
+private:
+    bool shown_ = false;
     uint32_t lastMotionMs_ = 0;
 };
 

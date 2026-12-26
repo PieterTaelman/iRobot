@@ -45,7 +45,7 @@
 
 namespace {
 
-constexpr const char* kFirmwareVersion = "0.12.0";
+constexpr const char* kFirmwareVersion = "0.13.0";
 constexpr uint32_t kStreamWatchdogMs = 3000;
 constexpr uint32_t kSensorTimeoutMs = 300;
 constexpr uint32_t kManualDeadmanMs = 300;
@@ -75,6 +75,7 @@ OIStreamParser g_parser;
 BannerInfo g_banner;
 Odometry g_odo;
 touchui::MotionDetector g_motion;
+touchui::StopScreen g_stopScreen;
 SleepKeeper g_sleep;
 MapData g_map;
 MapRecorder g_recorder;
@@ -424,11 +425,6 @@ void handleUiAction(touchui::Action action) {
         g_ui.beepClick();
         return;
     }
-    if (action == touchui::Action::TagInside || action == touchui::Action::TagOutside) {
-        g_tag.choosePlace(action == touchui::Action::TagInside ? tag::Place::Inside : tag::Place::Outside);
-        g_ui.beepClick();
-        return;
-    }
 
     if (action == touchui::Action::WifiSetup) {
         if (updating()) return;
@@ -520,6 +516,7 @@ void handleInboundMessage(const std::string& json) {
             if (g_link.isCdcMounted()) {
                 sendStopPassive("Seek dock");
                 g_link.write({OI::SeekDock});
+                g_motion.markMoving(millis());  // shows the stop before the wheels turn
             } else {
                 // Nothing is kept for later: the robot must not drive off when it connects.
                 sendStopPassive("Dock refused: robot not connected");
@@ -630,7 +627,7 @@ void handleInboundMessage(const std::string& json) {
             break;
 
         case proto::InboundType::TagScan:
-            // A scan that already runs goes on: starting again would clear the numbers on the Tag tab.
+            // A scan that already runs goes on: starting again would empty the radar for a moment.
             if (!msg.tagScanOn) {
                 g_tag.stop();
             } else if (!g_tag.running() && !startTagScan()) {
@@ -783,7 +780,8 @@ void loop() {
     // 1. On-device emergency stop always wins immediately.
     touchui::Status touchStatus;
     touchStatus.stopped = g_estop.engaged();
-    touchStatus.moving = robotMoving(now);
+    const bool moving = robotMoving(now);
+    touchStatus.moving = g_stopScreen.update(moving, sensorsFresh(now), now);
     touchStatus.testsReady = testsReady();
     const touchui::Action action = g_ui.poll(touchStatus);
     if (action == touchui::Action::Stop) {
@@ -799,14 +797,14 @@ void loop() {
     } else {
         handleUiAction(action);
     }
-    handleUpdateRequest(touchStatus.moving);
-    checkTrial(now, touchStatus.moving);
-    endManualDriving(now, touchStatus.moving);
+    handleUpdateRequest(moving);
+    checkTrial(now, moving);
+    endManualDriving(now, moving);
     if (action != touchui::Action::None) g_sleep.used(now);
-    keepAwakeOrWake(now, touchStatus.moving);
+    keepAwakeOrWake(now, moving);
 
     // Bluetooth shares the radio with Wi-Fi, so it is silent while the robot does anything.
-    g_tag.setPaused(touchStatus.moving || g_stop.active() || g_mode != ControlMode::Idle || g_recorder.active() ||
+    g_tag.setPaused(moving || g_stop.active() || g_mode != ControlMode::Idle || g_recorder.active() ||
                     updating());
 
     // 2. Drain inbound commands from DirectServer / ServerLink.
@@ -830,7 +828,7 @@ void loop() {
         startSensorStream();
     } else if (!cdcNow && g_wasCdcMounted) {
         // A robot that was driving may still drive: the stop goes out as soon as it is connected again.
-        if (g_mode != ControlMode::Idle || g_stop.active() || touchStatus.moving) {
+        if (g_mode != ControlMode::Idle || g_stop.active() || moving) {
             stopRobot("USB disconnected");
         } else {
             sendStopPassive("USB disconnected");
@@ -958,6 +956,7 @@ void loop() {
     snap.controlledBy = g_server.isConnected() ? "Server" : (g_direct.hasClient() ? "App" : "-");
     snap.activity = activityName();
     snap.lastStatus = g_status;
+    snap.firmwareVersion = kFirmwareVersion;
     snap.dogTag = g_tag.view();
     g_ui.render(snap);
     if (g_server.isConnected() && g_ui.mirror().shouldSend(now)) {

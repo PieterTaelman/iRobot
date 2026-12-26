@@ -37,18 +37,19 @@ public:
     }
 
     /// Adds a shape, or replaces the shape with the same key at its place in the drawing order.
-    void set(uint8_t key, const Shape& shape) {
+    /// Returns false when that shape was already there.
+    bool set(uint8_t key, const Shape& shape) {
         for (Item& item : items_) {
             if (item.key == key) {
-                if (!(item.shape == shape)) {
-                    item.shape = shape;
-                    changed_ = true;
-                }
-                return;
+                if (item.shape == shape) return false;
+                item.shape = shape;
+                changed_ = true;
+                return true;
             }
         }
         items_.push_back({key, shape});
         changed_ = true;
+        return true;
     }
 
     /// True when the picture must be sent: soon after a change, and now and then for viewers that joined later.

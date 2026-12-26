@@ -64,13 +64,8 @@ void TagScanner::start() {
         }
         started_ = true;
     }
-    place_ = tag::Place::None;
     clear_ = true;
     wanted_ = true;
-}
-
-void TagScanner::choosePlace(tag::Place place) {
-    if (wanted_) place_ = place_ == place ? tag::Place::None : place;
 }
 
 tag::View TagScanner::view() const {
@@ -82,7 +77,6 @@ tag::View TagScanner::view() const {
     }
     v.running = wanted_;
     v.paused = paused_;
-    v.place = place_;
     v.problem = problem_;
     return v;
 }
@@ -119,8 +113,6 @@ void TagScanner::run() {
         }
         if (clear_.exchange(false)) {
             tracker_.newScan();
-            inside_.clear();
-            outside_.clear();
             work_ = {};
         }
         if (ready) {
@@ -144,15 +136,7 @@ void TagScanner::run() {
 void TagScanner::readSightings() {
     Sighting s;
     while (xQueueReceive(g_sightings, &s, 0) == pdTRUE) {
-        const uint32_t now = millis();
-        const uint32_t before = tracker_.recognised();
-        if (tracker_.seen(s.address, s.rssi, now, s.model) != tag::Verdict::Ours) continue;
-        if (tracker_.recognised() != before) work_.newAddressMs = now;
-        work_.haveSignal = true;
-        work_.rssi = s.rssi;
-        work_.signalMs = now;
-        if (place_ == tag::Place::Inside) inside_.add(s.rssi);
-        if (place_ == tag::Place::Outside) outside_.add(s.rssi);
+        tracker_.seen(s.address, s.rssi, millis(), s.model);
     }
 }
 
@@ -169,10 +153,8 @@ void TagScanner::checkOneTag() {
     const uint32_t before = tracker_.recognised();
     tracker_.checked(address, result, now, brand);
     if (tracker_.recognised() != before) {
-        work_.newAddressMs = now;
         Serial.printf("[tag] recognised, address %lu\r\n", static_cast<unsigned long>(tracker_.recognised()));
     }
-    if (result == tag::CheckResult::Failed) ++work_.failedChecks;
 }
 
 tag::CheckResult TagScanner::readBrand(uint64_t address, std::string& text) {
@@ -205,10 +187,6 @@ tag::CheckResult TagScanner::readBrand(uint64_t address, std::string& text) {
 }
 
 void TagScanner::publish() {
-    work_.recognised = tracker_.recognised();
-    work_.known = tracker_.known();
-    work_.inside = tag::summarize(inside_);
-    work_.outside = tag::summarize(outside_);
     work_.nearbyCount = tracker_.nearby(millis(), work_.nearby);
     xSemaphoreTake(viewMutex_, portMAX_DELAY);
     view_ = work_;

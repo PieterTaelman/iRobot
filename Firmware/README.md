@@ -7,12 +7,11 @@ Phase 2 spike firmware and shared `RoombaOI` library.
 - `lib/RoombaOI/` — portable C++17 Open Interface library moved unchanged from `RoombaReadout` (parser, sensor decoder,
   drive safety, odometry, geometry, map JSON, lane planner, mission controller).
 - `src/link/Max3421Link.*` — `OILink` adapter over the MAX3421E SPI USB host (`ACM` CDC-ACM class, 115200 8N1, DTR on).
-- `src/ui/Core2Ui.*` — 320×240 M5Stack Core2 touch display (USB/OI state, battery %, OI mode, frames/s, free + min heap
-  watermark, emergency stop indicator) and buzzer alerts.
+- `src/ui/Core2Ui.*` — 320×240 M5Stack Core2 touch display, see [Screens](#screens), and buzzer alerts.
 - `src/main.cpp` — Phase 2 spike: 66 Hz Safe-mode control loop, touch-screen emergency stop, packet 100 sensor readout,
   beep test, Wi-Fi heap budget check.
-- `src/tag/`, `lib/TagFinder/` — finds the dog's Bluetooth tag and measures its signal, see
-  [Tag tab](#tag-tab-dog-inside-or-outside).
+- `src/tag/`, `lib/TagFinder/` — finds the dog's Bluetooth tag and follows its signal, see
+  [Dog radar](#dog-radar).
 - `test/` — native unit tests (`pio test -e native`).
 
 ## Pins (§3.1)
@@ -46,35 +45,57 @@ pio run -e core2 -t upload -t monitor
 pio run -e core2_wifi -t upload
 ```
 
-## Tag tab (dog inside or outside)
+## Screens
+
+Two tabs at the top hold the pages. The arrows left and right of the title go through the pages of the open tab, and start
+again after the last one. The dots below the title show which page is open.
+
+| Tab | Pages |
+|---|---|
+| **Home** | **Status** (battery, robot, Wi-Fi, who controls it, last message), **Dog radar** (see [below](#dog-radar)), **Sensors** (bumper, wheel drop, cliff, mode, voltage), **Position** (X, Y, distance driven, encoders) |
+| **Tools** | **Actions** (beep, set home, reset the robot, Wi-Fi setup), **USB** (connection to the robot, power), **System** (version, address, memory) |
+
+While the robot moves, the red stop screen replaces every page, see [Emergency stop](#emergency-stop).
+
+- The tabs and pages are listed in `lib/RoombaOI/src/TouchScreen.h` (`kTabs`). `Core2Ui` draws them.
+- The page is black. The other colors are the dark colors of the web app (`Client-Web/src/styles.css`). Change both together.
+- The letters are Inter and Space Grotesk, like in the app. `tools/make_fonts.py` makes the files in `src/ui/fonts`. The large
+  font only has the letters that the screens use; add new ones in that script.
+- A page is drawn in memory (PSRAM) first. Then only the changed parts go to the display, in small strips, because the USB
+  module shares its SPI bus.
+
+## Dog radar
 
 The goal is that the robot only drives while the dog is outside. The dog wears a Fresh 'n Rebel tag that works with
-Apple Find My. The **Tag** tab only measures whether the signal tells inside from outside. It does not decide yet whether
-the robot may drive.
+Apple Find My. The page **Dog radar** only shows how strong the signal is. It does not decide yet whether the robot may
+drive.
+
+**Start** turns the scan on, **Pause** turns it off. The robot is in the middle of four rings:
+
+- The ring where the dog's tag is lights up, and the tag gets an orange dot. The limits between the rings are the same as in
+  the app (`lib/TagFinder/src/Radar.h` and `tag-zone.ts`): -60, -72 and -84 dBm. They are estimates.
+- Every other tag gets a grey dot. After 30 seconds without a signal a dot disappears.
+- Only the distance from the middle means something. Bluetooth does not know the direction, so the place on the ring is
+  made up from the number of the tag.
+- A tag that is locked in the app is not special here, because the phone keeps that choice.
+
+The names and the strength in dBm are on the radar page in the app. Use those to measure inside and outside.
 
 How it works: the tag changes its Bluetooth address regularly, so the Core2 connects once to every new Find My address
 with a signal of at least -85 dBm and reads the brand. After that it only listens. It cannot tell two tags of the same
 brand apart. Accessories go before AirTags, AirPods and Apple devices, which send the same kind of message; two bits in it
 tell them apart. After a failed attempt the Core2 waits 30 seconds and then longer each time, but only 5 seconds when the
-signal became 10 dB stronger. The brands stay known after **Stop** and **Start**, until the Core2 restarts.
-
-1. Leave the robot in its dock, open **Tag** and tap **Start**. This also clears the previous numbers.
-2. Tap **Inside** and carry the tag through the house for a few minutes. Include the farthest room.
-3. Tap **Outside** and do the same in the garden. Include the spot right behind the door.
-4. Compare the two ranges on the screen. They leave out the weakest and strongest 10 percent. Tap the lit button to
-   stop counting.
-5. Leave it on for an hour. **Found 2x** or more means that the tag was recognised again after a new address.
+signal became 10 dB stronger. The brands stay known after **Pause** and **Start**, until the Core2 restarts.
 
 Bluetooth shares the radio with Wi-Fi. It is off until **Start**, it pauses while the robot moves or works and during an
-update, and it is not available during Wi-Fi setup. Check the heap line on **Details** while it runs.
+update, and it is not available during Wi-Fi setup. Check **Free memory** on **Tools** > **System** while it runs.
 
-It starts only with at least 50 KB of free internal memory. Otherwise the tab shows **Bluetooth not started** with the
+It starts only with at least 50 KB of free internal memory. Otherwise the page shows **Bluetooth not started** with the
 reason and the free memory below it.
 
 No signal must never count as "outside": an empty battery looks the same.
 
-The radar page in the app (`/radar`) shows the same scan. It can start and stop it with the message `tag.scan`, without
-clearing the numbers of a measurement that already runs. The Core2 reports every second in a `tag` message whether the
+The radar page in the app (`/radar`) shows the same scan. It can start and stop it with the message `tag.scan`. The Core2 reports every second in a `tag` message whether the
 scan runs, and up to 10 tags: the dog's tag first, then the strongest others of the last 30 seconds, with their brand if
 they told it and the kind of device (`model`). The `id` is made from the Bluetooth address, so it is the same in every
 scan until the address changes. The strength in this list is smoothed.
@@ -147,7 +168,7 @@ Home is the (0, 0) that every map is measured from. The Core2 does not save it: 
 the robot connects, and counts the wheels from there. After moving the dock, or when the position on the map is off:
 
 1. Put the robot in its dock and wait until it charges.
-2. On the **Tools** tab, tap **Set home** and confirm. **Details** then shows `X 0   Y 0`.
+2. On **Tools** > **Actions**, tap **Set home** and confirm. **Home** > **Position** then shows 0 mm for X and Y.
 
 The Core2 refuses it when the robot does not charge, moves, is busy or sends no sensor data. The line below the buttons
 tells which. **Reset robot** is something else: it restarts the Roomba.
@@ -156,23 +177,23 @@ Set home does not change saved maps. See [what a moved dock does to a map](../Do
 
 ## No connection to the robot
 
-The bottom line of the **Details** tab tells how far the USB connection gets:
+**Tools** > **USB** tells how far the USB connection gets. The line **Robot** shows:
 
 | Text | Meaning |
 |---|---|
-| `USB: module not found` | The Core2 cannot reach the USB module: check the DIP switches and the stacking |
-| `No answer: press CLEAN to wake it` | The cable works, but the robot sends no sensor data: it sleeps. Press CLEAN once, or put it on the dock |
-| `USB: nothing on the cable` | No device on the USB-A port: check the cable (it must carry data), the 5 V line above it, and wake the robot |
-| `USB: device found, no answer yet` | A device is there, but it does not start: unplug the cable and plug it in again |
-| `USB: 27A6:0002 no serial` | The device answers, but its serial port does not start |
-| `USB: 27A6:0002 OK` | Connected |
+| `Module not found` | The Core2 cannot reach the USB module: check the DIP switches and the stacking |
+| `No answer: press CLEAN to wake it` (on **Status**) | The cable works, but the robot sends no sensor data: it sleeps. Press CLEAN once, or put it on the dock |
+| `Nothing on the cable` | No device on the USB-A port: check the cable (it must carry data), the 5 V output on the line **Power**, and wake the robot |
+| `Found, no answer yet` | A device is there, but it does not start: unplug the cable and plug it in again |
+| `27A6:0002 no serial` | The device answers, but its serial port does not start |
+| `27A6:0002 OK` | Connected |
 
 ## Phase 2 hardware acceptance checklist
 
 1. Confirm Roomba 965 enumerates as CDC-ACM (`VID 0x27A6 / PID 0x0002`) in serial monitor.
 2. Confirm live packet 100 frames (~66 Hz) and battery % appear on the Core2 screen.
 3. Test screen, open the **Tools** tab and tap **Beep**: hear single tone in Safe mode, robot returns to Passive.
-4. With Wi-Fi connected, check the heap line on the **Details** tab: confirm at least **120 KB heap** stays free.
+4. With Wi-Fi connected, check **Lowest** on **Tools** > **System**: confirm at least **120 KB** memory stays free.
 5. Clear floor, touch the red screen to verify the emergency stop in each way the robot can move: slow driving with the app
    sticks, on its way to the dock after **Dock** in the app, and cleaning after the **CLEAN** button on the robot. Repeat the
    dock and CLEAN cases with **STOP** in the app.
@@ -192,9 +213,12 @@ an empty field keeps them. The direct server is off during setup, because both u
 
 - **Robot moving:** the whole screen turns red and a touch anywhere stops it. This also shows when the wheels turn
   without a command from the M5, for example while the robot drives to its dock.
-- **Robot standing still:** the red STOP bar at the bottom works on every page. The three printed circles below the
-  screen belong to the bar.
-- The side power button always stops too, but only when you let it go.
+- **Robot standing still:** there is no stop on the screen, so the pages can use all of it. The stop screen stays until the
+  robot has stood still for 3 seconds. When the sensor data stops during a movement it stays for 10 seconds, because then
+  nobody knows if the robot stopped.
+- **No sensor data:** the Core2 cannot see that the robot starts to move by itself, for example after pressing **CLEAN** on a
+  sleeping robot. The stop screen comes when the data is back, usually within 3 seconds. Until then use the side button.
+- The side power button always stops, also from a normal page, but only when you let it go.
 
 One stop message is not enough: it can get lost on the USB link, and a robot that drives by itself ignores wheel commands
 until it is in Safe mode. So every stop, also from the app, is sent 20 times per second (Safe mode, wheels 0, motors off)

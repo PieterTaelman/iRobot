@@ -1,5 +1,5 @@
 #pragma once
-// Recognises the dog's Bluetooth tag and measures its signal. Pure logic, no radio, so it is tested natively.
+// Recognises the dog's Bluetooth tag and follows its signal. Pure logic, no radio, so it is tested natively.
 //
 // A Find My tag changes its Bluetooth address all the time, so the address alone does not tell whose tag it is.
 // The brand can be read over a short connection. So every new address is asked for its brand once, and after that
@@ -118,53 +118,13 @@ private:
     uint32_t recognised_ = 0;
 };
 
-/// Counts how often each signal strength was measured in one place.
-class SignalStats {
-public:
-    static constexpr int kWeakest = -110;
-    static constexpr int kStrongest = -20;
-
-    void add(int rssi);
-    void clear();
-    uint32_t count() const { return count_; }
-
-    /// The strength that `percent` of the measurements stay at or below. 0 without measurements.
-    int percentile(int percent) const;
-
-private:
-    std::array<uint32_t, kStrongest - kWeakest + 1> bins_{};
-    uint32_t count_ = 0;
-};
-
-/// Where the person says the tag is while measuring.
-enum class Place : uint8_t { None, Inside, Outside };
-
-struct PlaceView {
-    uint32_t count = 0;
-    int middle = 0;
-    int low = 0;  // 10 and 90 percent, so one odd measurement does not hide the difference between the places
-    int high = 0;
-};
-
 /// Everything the screen shows about the tag.
 struct View {
     bool running = false;
     bool paused = false;
     const char* problem = nullptr;
-    bool haveSignal = false;
-    int rssi = 0;
-    uint32_t signalMs = 0;
-    uint32_t newAddressMs = 0;
-    uint32_t recognised = 0;
-    uint32_t known = 0;
-    uint32_t failedChecks = 0;
-    Place place = Place::None;
-    PlaceView inside;
-    PlaceView outside;
     std::array<Nearby, Tracker::kMaxNearby> nearby;
     size_t nearbyCount = 0;
 };
-
-PlaceView summarize(const SignalStats& stats);
 
 }  // namespace tag

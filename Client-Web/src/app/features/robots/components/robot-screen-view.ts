@@ -16,5 +16,5 @@ export class RobotScreenView {
   // Pixel sizes of the three display fonts: small, medium and large.
   protected readonly fontSizes = [14, 17, 34];
   // The display places left-aligned text by its top, SVG by its baseline.
-  protected readonly baselines = [13, 17, 34];
+  protected readonly baselines = [15, 18, 24];
 }

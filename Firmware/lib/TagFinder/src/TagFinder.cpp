@@ -145,31 +145,4 @@ size_t Tracker::nearby(uint32_t nowMs, std::array<Nearby, kMaxNearby>& out) cons
     return count;
 }
 
-void SignalStats::add(int rssi) {
-    ++bins_[static_cast<size_t>(std::clamp(rssi, kWeakest, kStrongest) - kWeakest)];
-    ++count_;
-}
-
-void SignalStats::clear() {
-    bins_.fill(0);
-    count_ = 0;
-}
-
-int SignalStats::percentile(int percent) const {
-    if (count_ == 0) return 0;
-    // Rounded up, so that 0 percent still gives the weakest measurement.
-    const uint64_t target =
-        std::max<uint64_t>(1, (static_cast<uint64_t>(count_) * std::clamp(percent, 0, 100) + 99) / 100);
-    uint64_t sum = 0;
-    for (size_t i = 0; i < bins_.size(); ++i) {
-        sum += bins_[i];
-        if (sum >= target) return kWeakest + static_cast<int>(i);
-    }
-    return kStrongest;
-}
-
-PlaceView summarize(const SignalStats& stats) {
-    return {stats.count(), stats.percentile(50), stats.percentile(10), stats.percentile(90)};
-}
-
 }  // namespace tag
