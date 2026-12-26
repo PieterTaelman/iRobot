@@ -45,7 +45,7 @@
 
 namespace {
 
-constexpr const char* kFirmwareVersion = "0.13.0";
+constexpr const char* kFirmwareVersion = "0.14.0";
 constexpr uint32_t kStreamWatchdogMs = 3000;
 constexpr uint32_t kSensorTimeoutMs = 300;
 constexpr uint32_t kManualDeadmanMs = 300;
@@ -659,12 +659,11 @@ void publishTagScan(uint32_t now) {
     if (view.problem) t.problem = view.problem;
     for (size_t i = 0; view.running && i < view.nearbyCount; ++i) {
         const tag::Nearby& n = view.nearby[i];
-        const char* kind = n.verdict == tag::Verdict::Ours    ? "dog"
-                           : n.verdict == tag::Verdict::Other ? "other"
-                                                              : "unknown";
+        const char* kind = n.brand[0] != '\0' ? "named" : "unknown";
         // The Bluetooth task can hear a tag just after `now` was read.
         const uint32_t age = std::max<int32_t>(0, static_cast<int32_t>(now - n.lastSeenMs));
-        t.devices.push_back({n.id, kind, n.brand, n.rssi, age, modelName(n.model)});
+        t.devices.push_back({n.id, kind, n.brand, n.rssi, age, modelName(n.advert.model),
+                             tag::addressText(n.address), n.advert.battery, n.advert.away});
     }
     enqueueOutbound(proto::encodeTagScan(t));
 }
@@ -957,7 +956,7 @@ void loop() {
     snap.activity = activityName();
     snap.lastStatus = g_status;
     snap.firmwareVersion = kFirmwareVersion;
-    snap.dogTag = g_tag.view();
+    snap.tags = g_tag.view();
     g_ui.render(snap);
     if (g_server.isConnected() && g_ui.mirror().shouldSend(now)) {
         enqueueOutbound(g_ui.mirror().takeJson(now));

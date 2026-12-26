@@ -131,7 +131,10 @@ std::string encodeTagScan(const TagScanMessage& t) {
         if (i > 0) out += ",";
         out += "{\"id\":" + std::to_string(d.id) + ",\"kind\":" + jsonEscape(d.kind) +
                ",\"name\":" + jsonEscape(d.name) + ",\"rssi\":" + std::to_string(d.rssi) +
-               ",\"age\":" + std::to_string(d.ageMs) + ",\"model\":" + jsonEscape(d.model) + "}";
+               ",\"age\":" + std::to_string(d.ageMs) + ",\"model\":" + jsonEscape(d.model) +
+               ",\"mac\":" + jsonEscape(d.mac);
+        if (d.battery >= 0) out += ",\"bat\":" + std::to_string(d.battery);
+        out += std::string(",\"away\":") + (d.away ? "true" : "false") + "}";
     }
     return out + "]}";
 }

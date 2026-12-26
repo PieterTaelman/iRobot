@@ -91,7 +91,7 @@ const char* titleOf(Page page) {
         case Page::Status: return "Status";
         case Page::Sensors: return "Sensors";
         case Page::Position: return "Position";
-        case Page::Radar: return "Dog radar";
+        case Page::Radar: return "Radar";
         case Page::Actions: return "Actions";
         case Page::Usb: return "USB";
         case Page::System: return "System";
@@ -403,7 +403,7 @@ void Core2Ui::drawFrame(const UiSnapshot& snap) {
         centered(kKeyTitle, title, 160, 46, 1, kText, kBackground);
         centered(kKeyDetail, detail, 160, 80, 0, kMuted, kBackground);
     }
-    drawButtons(snap.dogTag);
+    drawButtons(snap.tags);
 }
 
 void Core2Ui::drawStatus(const UiSnapshot& snap) {
@@ -512,23 +512,23 @@ void Core2Ui::drawRadar(const tag::View& tag, uint32_t now) {
 
     struct Dot {
         radar::Spot at;
-        bool dog;
+        bool known;
     };
     std::array<Dot, tag::Tracker::kMaxNearby> dots{};
     size_t count = 0;
-    int litRing = -1;
+    uint8_t litRings = 0;  // one bit for each ring
     for (size_t i = 0; tag.running && i < tag.nearbyCount; ++i) {
         const tag::Nearby& n = tag.nearby[i];
         // The Bluetooth task can hear a tag just after `now` was read, so the age can be a little below zero.
         if (static_cast<int32_t>(now - n.lastSeenMs) > static_cast<int32_t>(kTagQuietMs)) continue;
         const int ring = radar::ringOf(n.rssi);
-        const bool dog = n.verdict == tag::Verdict::Ours;
-        // The dog's tag comes first in the list, so its first address decides.
-        if (dog && litRing < 0) litRing = ring;
-        dots[count++] = {radar::spotOf(n.id, ring), dog};
+        // Phones and AirTags of other people do not tell a brand. They only get a dot, or every ring would light up.
+        const bool known = n.brand[0] != '\0';
+        if (known) litRings |= 1 << ring;
+        dots[count++] = {radar::spotOf(n.id, ring), known};
     }
 
-    drawRadarPicture(litRing, tag.running && !tag.paused, now);
+    drawRadarPicture(litRings, tag.running && !tag.paused, now);
 
     const auto circle = [this](uint8_t key, int x, int y, int radius, uint32_t color) {
         gfx_->fillSmoothCircle(x, y, radius, color);
@@ -545,7 +545,7 @@ void Core2Ui::drawRadar(const tag::View& tag, uint32_t now) {
             const int x = kRadar.x + dots[i].at.x;
             const int y = kRadar.y + dots[i].at.y;
             circle(key, x, y, 6, kPanel);
-            circle(key + 1, x, y, 4, dots[i].dog ? kAccentPressed : kMuted);
+            circle(key + 1, x, y, 4, dots[i].known ? kAccentPressed : kMuted);
         } else {
             // An empty shape takes the old dot out of the copy for the app.
             mirror_.set(key, {});
@@ -555,8 +555,8 @@ void Core2Ui::drawRadar(const tag::View& tag, uint32_t now) {
     changes_.push_back(kRadar);
 }
 
-/// The rings with the turning beam. The ring where the dog's tag is lights up.
-void Core2Ui::drawRadarPicture(int litRing, bool scanning, uint32_t now) {
+/// The rings with the turning beam. A ring with a known tag lights up.
+void Core2Ui::drawRadarPicture(uint8_t litRings, bool scanning, uint32_t now) {
     const uint32_t litColor = mix(kPanel, kAccent, 90);
     // The app gets circles on top of each other, from large to small. It has no beam: that would be too many messages.
     for (int ring = radar::kRings - 1; ring >= 0; --ring) {
@@ -564,7 +564,7 @@ void Core2Ui::drawRadarPicture(int litRing, bool scanning, uint32_t now) {
         const auto key = static_cast<uint8_t>(kKeyRing + (radar::kRings - 1 - ring) * 2);
         const int x = kRadar.x + radar::kMiddle - radius;
         const int y = kRadar.y + radar::kMiddle - radius;
-        const bool lit = ring == litRing;
+        const bool lit = (litRings >> ring & 1) != 0;
         mirror_.set(key, {ScreenMirror::Kind::Fill, x, y, radius * 2, radius * 2, radius, lit ? kAccent : kStrong, ""});
         mirror_.set(key + 1, {ScreenMirror::Kind::Fill, x + 2, y + 2, radius * 2 - 4, radius * 2 - 4, radius - 2,
                               lit ? litColor : kPanel, ""});
@@ -574,7 +574,7 @@ void Core2Ui::drawRadarPicture(int litRing, bool scanning, uint32_t now) {
     // Every color that can occur is mixed first, so a pixel only needs to look its color up.
     static lgfx::rgb565_t colors[radar::kRings + 1][16][16];
     for (int ring = 0; ring <= radar::kRings; ++ring) {
-        const bool lit = ring == litRing;
+        const bool lit = (litRings >> ring & 1) != 0;
         const uint32_t base = ring == radar::kOutside ? kBackground : lit ? litColor : kPanel;
         for (int line = 0; line < 16; ++line) {
             const uint32_t withLine = mix(base, lit ? kAccent : kStrong, line * 17);
@@ -600,11 +600,11 @@ void Core2Ui::render(const UiSnapshot& snap) {
     if (!snap.haveSensors || touch_.page() == Page::Usb) checkPower(now);
     const Page page = touch_.page();
     const Button pressed = touch_.pressed();
-    const bool problem = snap.dogTag.problem != nullptr;
+    const bool problem = snap.tags.problem != nullptr;
     // The radar and the message that Bluetooth does not work take the same place.
     const bool newPage = !drawnOnce_ || page != drawnPage_ || (page == Page::Radar && problem != drawnTagProblem_);
     // Page changes and button presses show at once; values refresh about 7 times per second, the radar 12 times.
-    const uint32_t interval = page == Page::Radar && snap.dogTag.running ? 80 : 150;
+    const uint32_t interval = page == Page::Radar && snap.tags.running ? 80 : 150;
     if (!newPage && pressed == drawnPressed_ && now - lastDrawMs_ < interval) {
         return;
     }
@@ -613,18 +613,18 @@ void Core2Ui::render(const UiSnapshot& snap) {
     if (newPage) {
         drawFrame(snap);
     } else if (pressed != drawnPressed_ || touch_.testsReady() != drawnReady_ ||
-               snap.dogTag.running != drawnTagRunning_) {
+               snap.tags.running != drawnTagRunning_) {
         if (touchui::tabOf(page) != nullptr) {
             drawTabs();
             drawArrows();
         }
-        drawButtons(snap.dogTag);
+        drawButtons(snap.tags);
     }
     drawnOnce_ = true;
     drawnPage_ = page;
     drawnPressed_ = pressed;
     drawnReady_ = touch_.testsReady();
-    drawnTagRunning_ = snap.dogTag.running;
+    drawnTagRunning_ = snap.tags.running;
     drawnTagProblem_ = problem;
 
     drawPage(snap, now);
@@ -637,7 +637,7 @@ void Core2Ui::drawPage(const UiSnapshot& snap, uint32_t now) {
         case Page::Status: drawStatus(snap); break;
         case Page::Sensors: drawSensors(snap); break;
         case Page::Position: drawPosition(snap); break;
-        case Page::Radar: drawRadar(snap.dogTag, now); break;
+        case Page::Radar: drawRadar(snap.tags, now); break;
         case Page::Usb: drawUsb(snap); break;
         case Page::System: drawSystem(snap); break;
         case Page::Actions: drawMessage(0, kMuted, snap.lastStatus); break;

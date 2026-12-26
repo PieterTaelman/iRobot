@@ -39,7 +39,7 @@ struct UiSnapshot {
     std::string activity;      // what the robot does while it moves
     std::string lastStatus;
     const char* firmwareVersion = "";
-    tag::View dogTag;
+    tag::View tags;
 };
 
 /// M5Stack Core2 320x240 touch display and speaker.
@@ -81,7 +81,7 @@ private:
     void drawUsb(const UiSnapshot& snap);
     void drawSystem(const UiSnapshot& snap);
     void drawRadar(const tag::View& tag, uint32_t now);
-    void drawRadarPicture(int litRing, bool scanning, uint32_t now);
+    void drawRadarPicture(uint8_t litRings, bool scanning, uint32_t now);
     void drawMessage(size_t slot, uint32_t color, const std::string& text);
     void checkPower(uint32_t now);
 

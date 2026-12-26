@@ -1,4 +1,4 @@
-// Native tests for recognising the dog's tag and measuring its signal.
+// Native tests for recognising Bluetooth tags and following their signal.
 // Run with: pio test -e native
 #include <unity.h>
 
@@ -35,6 +35,28 @@ void test_model_comes_from_the_status_byte() {
     TEST_ASSERT_TRUE(model(0xF0) == Model::AirPods);  // the highest bits are the battery
     const uint8_t noStatus[] = {0x4C, 0x00, 0x12, 0x00};
     TEST_ASSERT_TRUE(findMyModel(noStatus, sizeof(noStatus)) == Model::Accessory);
+}
+
+void test_battery_and_away_from_the_message() {
+    const uint8_t nearPhone[] = {0x4C, 0x00, 0x12, 0x02, 0xA4, 0x03};
+    const uint8_t awayFromPhone[29] = {0x4C, 0x00, 0x12, 0x19, 0x10};
+    const uint8_t noStatus[] = {0x4C, 0x00, 0x12, 0x00};
+    TEST_ASSERT_EQUAL_INT(2, findMyAdvert(nearPhone, sizeof(nearPhone)).battery);
+    TEST_ASSERT_FALSE(findMyAdvert(nearPhone, sizeof(nearPhone)).away);
+    TEST_ASSERT_EQUAL_INT(0, findMyAdvert(awayFromPhone, sizeof(awayFromPhone)).battery);
+    TEST_ASSERT_TRUE(findMyAdvert(awayFromPhone, sizeof(awayFromPhone)).away);
+    TEST_ASSERT_EQUAL_INT(-1, findMyAdvert(noStatus, sizeof(noStatus)).battery);
+}
+
+void test_list_keeps_the_address_and_the_last_message() {
+    Tracker t;
+    t.seen(0xD412AB001122ULL, -50, 1000, {Model::AirTag, 0, false});
+    t.seen(0xD412AB001122ULL, -50, 2000, {Model::AirTag, 2, true});
+    std::array<Nearby, Tracker::kMaxNearby> list;
+    TEST_ASSERT_EQUAL_UINT32(1, t.nearby(2000, list));
+    TEST_ASSERT_EQUAL_STRING("D4:12:AB:00:11:22", addressText(list[0].address).c_str());
+    TEST_ASSERT_EQUAL_INT(2, list[0].advert.battery);
+    TEST_ASSERT_TRUE(list[0].advert.away);
 }
 
 void test_brand_as_read_from_the_real_tag() {
@@ -110,8 +132,8 @@ void test_failed_tag_is_tried_again_soon_when_it_comes_closer() {
 void test_accessory_goes_before_a_stronger_phone() {
     Tracker t;
     uint64_t a = 0;
-    t.seen(1, -40, 1000, Model::AppleDevice);
-    t.seen(2, -75, 1000, Model::Accessory);
+    t.seen(1, -40, 1000, {Model::AppleDevice});
+    t.seen(2, -75, 1000, {Model::Accessory});
     TEST_ASSERT_TRUE(t.nextToCheck(1000, a));
     TEST_ASSERT_TRUE(a == 2);
     t.checked(2, CheckResult::Ours, 1000);
@@ -226,6 +248,8 @@ void test_signal_is_smoothed_until_a_long_silence() {
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_find_my_frames);
+    RUN_TEST(test_battery_and_away_from_the_message);
+    RUN_TEST(test_list_keeps_the_address_and_the_last_message);
     RUN_TEST(test_brand_as_read_from_the_real_tag);
     RUN_TEST(test_new_address_is_asked_once_and_then_followed);
     RUN_TEST(test_tag_is_found_again_after_an_address_change);

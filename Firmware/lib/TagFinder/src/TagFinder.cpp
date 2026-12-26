@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace tag {
 
@@ -13,6 +14,21 @@ Frame findMyFrame(const uint8_t* data, size_t len) {
 
 Model findMyModel(const uint8_t* data, size_t len) {
     return len < 5 ? Model::Accessory : static_cast<Model>((data[4] >> 4) & 0x03);
+}
+
+Advert findMyAdvert(const uint8_t* data, size_t len) {
+    const bool hasStatus = len >= 5 && data[3] > 0;
+    return {findMyModel(data, len), static_cast<int8_t>(hasStatus ? data[4] >> 6 : -1),
+            findMyFrame(data, len) == Frame::Long};
+}
+
+std::string addressText(uint64_t address) {
+    char text[18];
+    std::snprintf(text, sizeof(text), "%02X:%02X:%02X:%02X:%02X:%02X", static_cast<unsigned>(address >> 40 & 0xFF),
+                  static_cast<unsigned>(address >> 32 & 0xFF), static_cast<unsigned>(address >> 24 & 0xFF),
+                  static_cast<unsigned>(address >> 16 & 0xFF), static_cast<unsigned>(address >> 8 & 0xFF),
+                  static_cast<unsigned>(address & 0xFF));
+    return text;
 }
 
 bool isRebelBrand(const std::string& brand) {
@@ -75,16 +91,18 @@ void Tracker::makeRoom(uint32_t nowMs) {
     }));
 }
 
-Verdict Tracker::seen(uint64_t address, int rssi, uint32_t nowMs, Model model) {
+Verdict Tracker::seen(uint64_t address, int rssi, uint32_t nowMs, Advert advert) {
     if (Known* k = find(address)) {
         k->rssi = rssi;
         k->smoothRssi = nowMs - k->lastSeenMs > kSmoothMs ? rssi : k->smoothRssi + 0.3f * (rssi - k->smoothRssi);
         k->lastSeenMs = nowMs;
+        k->advert = advert;
         if (k->verdict == Verdict::Ours) count(*k);
         return k->verdict;
     }
     makeRoom(nowMs);
-    known_.push_back({address, Verdict::Unknown, rssi, 0, nowMs, nowMs, model, rssi, false, static_cast<float>(rssi), {}});
+    known_.push_back(
+        {address, Verdict::Unknown, rssi, 0, nowMs, nowMs, advert, rssi, false, static_cast<float>(rssi), {}});
     return Verdict::Unknown;
 }
 
@@ -96,8 +114,8 @@ bool Tracker::nextToCheck(uint32_t nowMs, uint64_t& address) const {
         if (k.verdict != Verdict::Unknown || k.rssi < kMinCheckRssi) continue;
         if (nowMs - k.lastSeenMs > kFreshMs) continue;
         if (!mayAsk(k, nowMs)) continue;
-        const bool accessory = k.model == Model::Accessory;
-        const bool bestAccessory = best != nullptr && best->model == Model::Accessory;
+        const bool accessory = k.advert.model == Model::Accessory;
+        const bool bestAccessory = best != nullptr && best->advert.model == Model::Accessory;
         if (best == nullptr || (accessory == bestAccessory ? k.rssi > best->rssi : accessory)) best = &k;
     }
     if (best == nullptr) return false;
@@ -136,7 +154,8 @@ size_t Tracker::nearby(uint32_t nowMs, std::array<Nearby, kMaxNearby>& out) cons
         const Known& k = *list[i];
         Nearby& n = out[i];
         n.id = idOf(k.address);
-        n.model = k.model;
+        n.address = k.address;
+        n.advert = k.advert;
         n.verdict = k.verdict;
         n.rssi = static_cast<int>(std::lround(k.smoothRssi));
         n.lastSeenMs = k.lastSeenMs;

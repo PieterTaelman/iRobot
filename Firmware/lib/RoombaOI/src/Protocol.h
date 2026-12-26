@@ -74,15 +74,18 @@ struct TelemetryMessage {
     SleepSettings sleep;
 };
 
-/// What the Bluetooth scan for the dog's tag hears, for the radar page in the app.
+/// What the Bluetooth scan for tags hears, for the radar page in the app.
 struct TagScanMessage {
     struct Device {
         uint32_t id = 0;
-        std::string kind;  // "dog", "other" or "unknown"
+        std::string kind;  // "named" when the tag told its brand, else "unknown"
         std::string name;
         int rssi = 0;
         uint32_t ageMs = 0;
         std::string model;  // "accessory", "airtag", "airpods" or "apple"
+        std::string mac;    // the Bluetooth address
+        int battery = -1;   // 0 full, 1 medium, 2 low, 3 very low, -1 when the tag does not tell it
+        bool away = false;  // away from its owner's phone
     };
     bool running = false;
     bool paused = false;
