@@ -7,8 +7,7 @@ Phase 2 spike firmware and shared `RoombaOI` library.
 - `lib/RoombaOI/` — portable C++17 Open Interface library moved unchanged from `RoombaReadout` (parser, sensor decoder,
   drive safety, odometry, geometry, map JSON, lane planner, mission controller).
 - `src/link/Max3421Link.*` — `OILink` adapter over the MAX3421E SPI USB host (`ACM` CDC-ACM class, 115200 8N1, DTR on).
-- `src/ui/Core2Ui.*` — 320×240 M5Stack Core2 touch display (USB/OI state, battery %, OI mode, frames/s, free + min heap
-  watermark, emergency stop indicator) and buzzer alerts.
+- `src/ui/Core2Ui.*` — 320×240 M5Stack Core2 touch display, see [Screens](#screens), and buzzer alerts.
 - `src/main.cpp` — Phase 2 spike: 66 Hz Safe-mode control loop, touch-screen emergency stop, packet 100 sensor readout,
   beep test, Wi-Fi heap budget check.
 - `src/tag/`, `lib/TagFinder/` — finds the dog's Bluetooth tag and measures its signal, see
@@ -46,6 +45,24 @@ pio run -e core2 -t upload -t monitor
 pio run -e core2_wifi -t upload
 ```
 
+## Screens
+
+Three tabs at the top hold the pages. The arrows left and right of the title go through the pages of the open tab, and start
+again after the last one. The dots below the title show which page is open. The red STOP bar is on every page.
+
+| Tab | Pages |
+|---|---|
+| **Home** | **Status** (battery, robot, Wi-Fi, who controls it, last message), **Sensors** (bumper, wheel drop, cliff, mode), **Position** (X, Y, distance driven, encoders) |
+| **Tag** | **Dog tag** (start and stop scanning, signal), **In or out** (measure both places) |
+| **Tools** | **Actions** (beep, set home), **Restart** (reset the robot, Wi-Fi setup), **USB** (connection to the robot, power), **System** (version, address, memory) |
+
+- The tabs and pages are listed in `lib/RoombaOI/src/TouchScreen.h` (`kTabs`). `Core2Ui` draws them.
+- The colors are the light colors of the web app (`Client-Web/src/styles.css`). Change both together.
+- The letters are Inter and Space Grotesk, like in the app. `tools/make_fonts.py` makes the files in `src/ui/fonts`. The large
+  font only has the letters that the screens use; add new ones in that script.
+- A page is drawn in memory (PSRAM) first. Then only the changed parts go to the display, in small strips, because the USB
+  module shares its SPI bus.
+
 ## Tag tab (dog inside or outside)
 
 The goal is that the robot only drives while the dog is outside. The dog wears a Fresh 'n Rebel tag that works with
@@ -56,15 +73,15 @@ How it works: the tag changes its Bluetooth address regularly, so the Core2 conn
 with a signal of at least -85 dBm and reads the brand. After that it only listens. It cannot tell two tags of the same
 brand apart.
 
-1. Leave the robot in its dock, open **Tag** and tap **Start**. This also clears the previous numbers.
-2. Tap **Inside** and carry the tag through the house for a few minutes. Include the farthest room.
+1. Leave the robot in its dock, open **Tag** and tap **Start scanning**. This also clears the previous numbers.
+2. Go to the page **In or out**, tap **Inside** and carry the tag through the house for a few minutes. Include the farthest room.
 3. Tap **Outside** and do the same in the garden. Include the spot right behind the door.
 4. Compare the two ranges on the screen. They leave out the weakest and strongest 10 percent. Tap the lit button to
    stop counting.
-5. Leave it on for an hour. **Found 2x** or more means that the tag was recognised again after a new address.
+5. Leave it on for an hour. **found 2x** or more on the page **Dog tag** means that the tag was recognised again after a new address.
 
-Bluetooth shares the radio with Wi-Fi. It is off until **Start**, it pauses while the robot moves or works and during an
-update, and it is not available during Wi-Fi setup. Check the heap line on **Details** while it runs.
+Bluetooth shares the radio with Wi-Fi. It is off until **Start scanning**, it pauses while the robot moves or works and during an
+update, and it is not available during Wi-Fi setup. Check **Free memory** on **Tools** > **System** while it runs.
 
 It starts only with at least 50 KB of free internal memory. Otherwise the tab shows **Bluetooth not started** with the
 reason and the free memory below it.
@@ -144,32 +161,32 @@ Home is the (0, 0) that every map is measured from. The Core2 does not save it: 
 the robot connects, and counts the wheels from there. After moving the dock, or when the position on the map is off:
 
 1. Put the robot in its dock and wait until it charges.
-2. On the **Tools** tab, tap **Set home** and confirm. **Details** then shows `X 0   Y 0`.
+2. On **Tools** > **Actions**, tap **Set home** and confirm. **Home** > **Position** then shows 0 mm for X and Y.
 
 The Core2 refuses it when the robot does not charge, moves, is busy or sends no sensor data. The line below the buttons
-tells which. **Reset robot** is something else: it restarts the Roomba.
+tells which. **Reset robot** on the next page is something else: it restarts the Roomba.
 
 Set home does not change saved maps. See [what a moved dock does to a map](../Documentation/Mapping/README.md#moving-the-dock).
 
 ## No connection to the robot
 
-The bottom line of the **Details** tab tells how far the USB connection gets:
+**Tools** > **USB** tells how far the USB connection gets. The line **Robot** shows:
 
 | Text | Meaning |
 |---|---|
-| `USB: module not found` | The Core2 cannot reach the USB module: check the DIP switches and the stacking |
-| `No answer: press CLEAN to wake it` | The cable works, but the robot sends no sensor data: it sleeps. Press CLEAN once, or put it on the dock |
-| `USB: nothing on the cable` | No device on the USB-A port: check the cable (it must carry data), the 5 V line above it, and wake the robot |
-| `USB: device found, no answer yet` | A device is there, but it does not start: unplug the cable and plug it in again |
-| `USB: 27A6:0002 no serial` | The device answers, but its serial port does not start |
-| `USB: 27A6:0002 OK` | Connected |
+| `Module not found` | The Core2 cannot reach the USB module: check the DIP switches and the stacking |
+| `No answer: press CLEAN to wake it` (on **Status**) | The cable works, but the robot sends no sensor data: it sleeps. Press CLEAN once, or put it on the dock |
+| `Nothing on the cable` | No device on the USB-A port: check the cable (it must carry data), the 5 V output on the line **Power**, and wake the robot |
+| `Found, no answer yet` | A device is there, but it does not start: unplug the cable and plug it in again |
+| `27A6:0002 no serial` | The device answers, but its serial port does not start |
+| `27A6:0002 OK` | Connected |
 
 ## Phase 2 hardware acceptance checklist
 
 1. Confirm Roomba 965 enumerates as CDC-ACM (`VID 0x27A6 / PID 0x0002`) in serial monitor.
 2. Confirm live packet 100 frames (~66 Hz) and battery % appear on the Core2 screen.
 3. Test screen, open the **Tools** tab and tap **Beep**: hear single tone in Safe mode, robot returns to Passive.
-4. With Wi-Fi connected, check the heap line on the **Details** tab: confirm at least **120 KB heap** stays free.
+4. With Wi-Fi connected, check **Lowest** on **Tools** > **System**: confirm at least **120 KB** memory stays free.
 5. Clear floor, touch the red screen to verify the emergency stop in each way the robot can move: slow driving with the app
    sticks, on its way to the dock after **Dock** in the app, and cleaning after the **CLEAN** button on the robot. Repeat the
    dock and CLEAN cases with **STOP** in the app.
@@ -179,7 +196,7 @@ The bottom line of the **Details** tab tells how far the USB connection gets:
 ## Wi-Fi setup
 
 Without saved Wi-Fi, or when the saved Wi-Fi does not answer within 15 seconds after a start, the Core2 opens the network
-`IRobot-setup` with the setup page on `http://192.168.4.1`. To change something later, tap **Tools** > **Wi-Fi setup**.
+`IRobot-setup` with the setup page on `http://192.168.4.1`. To change something later, tap **Tools** > **Restart** > **Wi-Fi setup**.
 Tap it again to leave without saving.
 
 The page shows the saved values, except the password, API key and pairing token: it only tells that they are saved, and

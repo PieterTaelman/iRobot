@@ -6,6 +6,7 @@
 // - Robot moving: the whole screen is the stop target.
 // - Robot standing still: the red STOP bar is on every page and works on touch-down.
 // - Stopped: only a new press, held on the release button, releases the stop.
+// - Three tabs hold the pages. The arrows go to the previous and next page of the open tab, and round again at the end.
 // - Normal buttons work when the finger is lifted inside the button. Sliding off cancels.
 
 #include <cstddef>
@@ -25,14 +26,32 @@ struct TouchPoint {
     bool justPressed = false;
 };
 
-enum class Page : uint8_t { Home, Details, Tag, Tests, ConfirmReset, ConfirmWifi, ConfirmHome, Moving, Stopped };
+enum class Page : uint8_t {
+    // Pages with tabs, in the order of kTabs.
+    Status,
+    Sensors,
+    Position,
+    TagSignal,
+    TagPlaces,
+    Actions,
+    Restart,
+    Usb,
+    System,
+    // Pages that fill the screen.
+    ConfirmReset,
+    ConfirmWifi,
+    ConfirmHome,
+    Moving,
+    Stopped,
+};
 
 enum class Button : uint8_t {
     None,
     TabHome,
-    TabDetails,
     TabTag,
-    TabTests,
+    TabTools,
+    Previous,
+    Next,
     Beep,
     Reset,
     Wifi,
@@ -60,22 +79,44 @@ enum class Action : uint8_t {
     Refused,
 };
 
-constexpr Rect kTabHome{0, 0, 84, 44};
-constexpr Rect kTabDetails{85, 0, 94, 44};
-constexpr Rect kTabTag{180, 0, 62, 44};
-constexpr Rect kTabTests{243, 0, 77, 44};
-constexpr Rect kBeep{8, 52, 70, 92};
-constexpr Rect kSetHome{86, 52, 70, 92};
-constexpr Rect kReset{164, 52, 70, 92};
-constexpr Rect kWifi{242, 52, 70, 92};
-constexpr Rect kTagToggle{8, 126, 92, 48};
-constexpr Rect kTagInside{108, 126, 98, 48};
-constexpr Rect kTagOutside{214, 126, 98, 48};
+constexpr Rect kTabHome{0, 0, 107, 42};
+constexpr Rect kTabTag{107, 0, 106, 42};
+constexpr Rect kTabTools{213, 0, 107, 42};
+constexpr Rect kPrevious{0, 42, 72, 42};
+constexpr Rect kNext{248, 42, 72, 42};
+// Two buttons next to each other on a Tools page.
+constexpr Rect kLeftButton{8, 88, 148, 66};
+constexpr Rect kRightButton{164, 88, 148, 66};
+constexpr Rect kTagToggle{8, 134, 304, 42};
+constexpr Rect kTagInside{8, 134, 148, 42};
+constexpr Rect kTagOutside{164, 134, 148, 42};
 constexpr Rect kCancel{8, 104, 148, 68};
 constexpr Rect kConfirm{164, 104, 148, 68};
 constexpr Rect kRelease{20, 116, 280, 96};
 // Taller than the screen on purpose: the touch panel goes on below it, over the three printed circles.
 constexpr Rect kStopBar{0, 180, 320, 200};
+
+struct Tab {
+    Button button;
+    Rect rect;
+    Page first;
+    int pages;
+};
+
+constexpr Tab kTabs[] = {
+    {Button::TabHome, kTabHome, Page::Status, 3},
+    {Button::TabTag, kTabTag, Page::TagSignal, 2},
+    {Button::TabTools, kTabTools, Page::Actions, 4},
+};
+
+/// The tab that a page belongs to, or nullptr for a page that fills the screen.
+constexpr const Tab* tabOf(Page page) {
+    for (const Tab& tab : kTabs) {
+        const int number = static_cast<int>(page) - static_cast<int>(tab.first);
+        if (number >= 0 && number < tab.pages) return &tab;
+    }
+    return nullptr;
+}
 
 struct Status {
     bool stopped = false;
@@ -125,9 +166,13 @@ public:
         }
 
         const TouchPoint& p = points[0];
-        if (p.justPressed && pressed_ == Button::None && nowMs - pageSinceMs_ >= kPageGuardMs) {
-            pressed_ = hit(p);
-            pressedMs_ = nowMs;
+        if (p.justPressed && pressed_ == Button::None) {
+            const Button button = hit(p);
+            // Going to another page does no harm, so the guard would only make browsing slow.
+            if (navigates(button) || nowMs - pageSinceMs_ >= kPageGuardMs) {
+                pressed_ = button;
+                pressedMs_ = nowMs;
+            }
         } else if (pressed_ != Button::None && hit(p) != pressed_) {
             pressed_ = Button::None;
         }
@@ -140,12 +185,30 @@ public:
     }
 
 private:
+    static constexpr bool navigates(Button b) {
+        return b == Button::TabHome || b == Button::TabTag || b == Button::TabTools || b == Button::Previous ||
+               b == Button::Next;
+    }
+
+    /// The page with the button that opened a question.
+    static constexpr Page pageBehind(Page question) {
+        return question == Page::ConfirmHome ? Page::Actions : Page::Restart;
+    }
+
+    /// `step` is 1 for the next page of the tab and -1 for the previous one.
+    static constexpr Page neighbour(Page page, int step) {
+        const Tab* tab = tabOf(page);
+        if (tab == nullptr) return page;
+        const int first = static_cast<int>(tab->first);
+        return static_cast<Page>(first + (static_cast<int>(page) - first + step + tab->pages) % tab->pages);
+    }
+
     void choosePage(const Status& status, uint32_t nowMs) {
         const bool confirmsTest = base_ == Page::ConfirmReset;
         const bool confirmsOther = base_ == Page::ConfirmWifi || base_ == Page::ConfirmHome;
         const bool interrupted = status.stopped || status.moving;
         if ((confirmsTest && (interrupted || !status.testsReady)) || (confirmsOther && interrupted)) {
-            base_ = Page::Tests;
+            base_ = pageBehind(base_);
         }
         const Page next = status.stopped ? Page::Stopped : status.moving ? Page::Moving : base_;
         if (next != page_) {
@@ -169,34 +232,35 @@ private:
             if (kCancel.contains(p.x, p.y)) return Button::Cancel;
             return kConfirm.contains(p.x, p.y) ? Button::Confirm : Button::None;
         }
-        if (kTabHome.contains(p.x, p.y)) return Button::TabHome;
-        if (kTabDetails.contains(p.x, p.y)) return Button::TabDetails;
-        if (kTabTag.contains(p.x, p.y)) return Button::TabTag;
-        if (kTabTests.contains(p.x, p.y)) return Button::TabTests;
-        if (page_ == Page::Tag) {
-            if (kTagToggle.contains(p.x, p.y)) return Button::TagToggle;
-            if (kTagInside.contains(p.x, p.y)) return Button::TagInside;
-            if (kTagOutside.contains(p.x, p.y)) return Button::TagOutside;
+        for (const Tab& tab : kTabs) {
+            if (tab.rect.contains(p.x, p.y)) return tab.button;
         }
-        if (page_ == Page::Tests) {
-            if (kBeep.contains(p.x, p.y)) return Button::Beep;
-            if (kReset.contains(p.x, p.y)) return Button::Reset;
-            if (kWifi.contains(p.x, p.y)) return Button::Wifi;
-            if (kSetHome.contains(p.x, p.y)) return Button::SetHome;
+        if (kPrevious.contains(p.x, p.y)) return Button::Previous;
+        if (kNext.contains(p.x, p.y)) return Button::Next;
+        const bool left = kLeftButton.contains(p.x, p.y);
+        const bool right = kRightButton.contains(p.x, p.y);
+        switch (page_) {
+            case Page::TagSignal: return kTagToggle.contains(p.x, p.y) ? Button::TagToggle : Button::None;
+            case Page::TagPlaces:
+                if (kTagInside.contains(p.x, p.y)) return Button::TagInside;
+                return kTagOutside.contains(p.x, p.y) ? Button::TagOutside : Button::None;
+            case Page::Actions: return left ? Button::Beep : right ? Button::SetHome : Button::None;
+            case Page::Restart: return left ? Button::Reset : right ? Button::Wifi : Button::None;
+            default: return Button::None;
         }
-        return Button::None;
     }
 
     Action tap(Button button) {
         switch (button) {
-            case Button::TabHome: base_ = Page::Home; return Action::Click;
-            case Button::TabDetails: base_ = Page::Details; return Action::Click;
-            case Button::TabTag: base_ = Page::Tag; return Action::Click;
+            case Button::TabHome: base_ = Page::Status; return Action::Click;
+            case Button::TabTag: base_ = Page::TagSignal; return Action::Click;
+            case Button::TabTools: base_ = Page::Actions; return Action::Click;
+            case Button::Previous: base_ = neighbour(base_, -1); return Action::Click;
+            case Button::Next: base_ = neighbour(base_, 1); return Action::Click;
             case Button::TagToggle: return Action::TagToggle;
             case Button::TagInside: return Action::TagInside;
             case Button::TagOutside: return Action::TagOutside;
-            case Button::TabTests:
-            case Button::Cancel: base_ = Page::Tests; return Action::Click;
+            case Button::Cancel: base_ = pageBehind(base_); return Action::Click;
             case Button::Beep: return testsReady_ ? Action::BeepTest : Action::Refused;
             case Button::Reset:
                 if (!testsReady_) return Action::Refused;
@@ -214,15 +278,15 @@ private:
                 const Action action = base_ == Page::ConfirmWifi   ? Action::WifiSetup
                                       : base_ == Page::ConfirmHome ? Action::SetHome
                                                                    : Action::SendReset;
-                base_ = Page::Tests;
+                base_ = pageBehind(base_);
                 return action;
             }
             default: return Action::None;
         }
     }
 
-    Page page_ = Page::Home;
-    Page base_ = Page::Home;  // page to go back to after Moving or Stopped
+    Page page_ = Page::Status;
+    Page base_ = Page::Status;  // page to go back to after Moving or Stopped
     Button pressed_ = Button::None;
     uint32_t pressedMs_ = 0;
     uint32_t pageSinceMs_ = 0;

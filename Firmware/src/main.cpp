@@ -45,7 +45,7 @@
 
 namespace {
 
-constexpr const char* kFirmwareVersion = "0.11.0";
+constexpr const char* kFirmwareVersion = "0.13.0";
 constexpr uint32_t kStreamWatchdogMs = 3000;
 constexpr uint32_t kSensorTimeoutMs = 300;
 constexpr uint32_t kManualDeadmanMs = 300;
@@ -949,6 +949,7 @@ void loop() {
     snap.controlledBy = g_server.isConnected() ? "Server" : (g_direct.hasClient() ? "App" : "-");
     snap.activity = activityName();
     snap.lastStatus = g_status;
+    snap.firmwareVersion = kFirmwareVersion;
     snap.dogTag = g_tag.view();
     g_ui.render(snap);
     if (g_server.isConnected() && g_ui.mirror().shouldSend(now)) {

@@ -230,7 +230,7 @@ Firmware/
   src/net/ServerLink.*      WebSocket client to ws://<nas-lan>:5180/ws/robot with API key, reconnect with back-off
   src/store/MapStore.*      LittleFS: active map JSON + version; NVS: Wi-Fi, API key, certificate
   src/ui/Core2Ui.*          touch screen (320 × 240): USB, Wi-Fi and server state, battery, mode, last error;
-                            tabs Home / Details / Tools with a STOP bar on every page; while the robot moves
+                            tabs Home / Tag / Tools with a STOP bar on every page; while the robot moves
                             the whole screen is the emergency stop (wheels + motors off, repeated until the wheels
                             stand still, then Passive), latched until
                             the release button is held for 1.5 s;

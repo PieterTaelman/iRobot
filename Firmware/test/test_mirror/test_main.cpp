@@ -57,7 +57,7 @@ void test_sends_on_change_but_not_too_often() {
     TEST_ASSERT_FALSE(m.shouldSend(1400));
     TEST_ASSERT_TRUE(m.shouldSend(1600));
     m.takeJson(1600);
-    m.set(1, shape(Kind::Fill, 5, 5));  // nothing new
+    TEST_ASSERT_FALSE(m.set(1, shape(Kind::Fill, 5, 5)));  // nothing new
     TEST_ASSERT_FALSE(m.shouldSend(3000));
     TEST_ASSERT_TRUE(m.shouldSend(6600));  // refresh for new viewers
 }
