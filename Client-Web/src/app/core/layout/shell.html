@@ -45,11 +45,11 @@
       class="relative min-h-[calc(100dvh-var(--irb-topbar-height))] pb-[calc(var(--irb-tabbar-height)+env(safe-area-inset-bottom))]"
     >
       @if (session.activeRobot(); as robot) {
+        <!-- Over the map instead of above it, so the buttons at the bottom stay in view. -->
         <irb-firmware-notice
           [robotId]="robot.id"
-          [muted]="hasUpdateCard()"
-          class="px-3"
-          [class]="floatingNotice() ? 'pointer-events-none absolute inset-x-0 z-10' : ''"
+          [muted]="muteUpdates()"
+          class="pointer-events-none absolute inset-x-0 z-10 px-3"
         />
       }
       <router-outlet />

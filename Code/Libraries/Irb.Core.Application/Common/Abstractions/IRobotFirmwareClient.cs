@@ -11,6 +11,9 @@ public interface IRobotFirmwareClient
 {
     ValueTask<RobotFirmwareResponse> GetFirmwareAsync(Robot robot, CancellationToken cancellationToken);
 
-    /// <summary>Sends the image to the address that gave the last nonce. The M5Stack itself checks the signature.</summary>
-    ValueTask InstallAsync(Robot robot, FirmwareImage image, string signature, CancellationToken cancellationToken);
+    /// <summary>
+    /// Sends the image to the address that gave the last nonce. The M5Stack itself checks the signature.
+    /// False when the M5Stack refused it because the robot moves or is busy; a new try needs a new nonce.
+    /// </summary>
+    ValueTask<bool> InstallAsync(Robot robot, FirmwareImage image, string signature, CancellationToken cancellationToken);
 }

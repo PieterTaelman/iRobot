@@ -111,4 +111,19 @@ test('keeps a postponed update under Settings', async ({ page }) => {
   const card = page.getByRole('region', { name: 'Robot software' });
   await expect(card).toContainText('Update 0.10.0');
   await expect(card.getByRole('button', { name: 'Install' })).toBeEnabled();
+
+  // The maps page stays free of updates, because someone may be recording a zone.
+  await page.getByRole('link', { name: 'Maps' }).click();
+  await expect(page.getByRole('heading', { name: 'Maps' })).toBeVisible();
+  await expect(notice).toBeHidden();
+
+  // Installing from Settings continues on Home. Without an answer from the robot the update keeps waiting there.
+  await page.route(`**/api/v1/robots/${robotId}/firmware`, () => undefined);
+  await page
+    .getByRole('link', { name: /Settings/ })
+    .last()
+    .click();
+  await card.getByRole('button', { name: 'Install' }).click();
+  await expect(page).toHaveURL(/\/clean$/);
+  await expect(notice).toContainText('Updating to 0.10.0');
 });

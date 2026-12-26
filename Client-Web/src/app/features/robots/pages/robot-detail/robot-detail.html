@@ -96,7 +96,7 @@
   </form>
 
   @if (!isNew() && store.selected(); as robot) {
-    <irb-robot-firmware-update [robotId]="robot.id" />
+    <irb-robot-firmware-update [robotId]="robot.id" [fileOnly]="true" />
 
     <div class="irb-card flex flex-col gap-3">
       <div class="text-sm font-bold text-irb-text">Connection &amp; danger zone</div>

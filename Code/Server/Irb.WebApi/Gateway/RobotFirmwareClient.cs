@@ -86,7 +86,7 @@ public sealed class RobotFirmwareClient(RobotGateway gateway, ILogger<RobotFirmw
             : "The server cannot reach the M5Stack. Check that it is on the home Wi-Fi, or fill in its IP address.");
     }
 
-    public async ValueTask InstallAsync(
+    public async ValueTask<bool> InstallAsync(
         Robot robot,
         FirmwareImage image,
         string signature,
@@ -113,16 +113,19 @@ public sealed class RobotFirmwareClient(RobotGateway gateway, ILogger<RobotFirmw
             {
                 logger.LogInformation(
                     "Sent firmware {Sha256} ({Size} bytes) to robot {RobotId}.", image.Sha256, image.Content.Length, robot.Id);
-                return;
+                return true;
             }
 
             logger.LogWarning("Robot {RobotId} refused firmware: {Status} {Text}", robot.Id, (int)status, text);
+            if (status == HttpStatusCode.Conflict)
+            {
+                return false;
+            }
+
             throw new DomainException(status switch
             {
                 HttpStatusCode.Forbidden =>
                     "The M5Stack refused the update: the update password is wrong, or sending took longer than a minute.",
-                HttpStatusCode.Conflict =>
-                    "The M5Stack refused the update: the robot is moving or busy. Let it stand still and try again.",
                 _ => $"The M5Stack did not install the update: {text}",
             });
         }

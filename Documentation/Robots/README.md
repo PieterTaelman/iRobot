@@ -17,7 +17,7 @@ API keys for the `/ws/robot` link, drive speed limits, direct LAN host, active m
 | `GET /api/v1/robots/{id}/firmware` | `GetRobotFirmwareQuery` | Ask the M5Stack for its running partition and a one-time number to sign |
 | `POST /api/v1/robots/{id}/firmware` | `InstallRobotFirmwareCommand` | Send a signed `firmware.bin` (raw body, headers `X-Sha256` and `X-Auth`) to the M5Stack |
 | `GET /api/v1/robots/{id}/firmware/release` | `GetRobotFirmwareReleaseQuery` | Compare the firmware on the server with the version the robot last reported |
-| `POST /api/v1/robots/{id}/firmware/release` | `InstallFirmwareReleaseCommand` | Let the server sign its firmware and send it. Refused when it is not newer |
+| `POST /api/v1/robots/{id}/firmware/release` | `InstallFirmwareReleaseCommand` | Let the server sign its firmware and send it. Refused when it is not newer or during a cleaning run. Closes a forgotten recording and tries for about 30 seconds while the robot is busy |
 
 Every write to the database publishes `RobotChangedNotification(RobotId, Kind)`, which `RobotChangedSignalRHandler` forwards to
 SignalR hub `/hubs/robot` as event `robotChanged`.
@@ -91,8 +91,8 @@ classDiagram
   (Remote · Map · Clean · History · Robots).
 - `features/robots`: `RobotsStore` (NgRx SignalStore + Events + `withApiErrors()`), list view with search and live
   SignalR reload on `robotChanged`, detail view for registering/updating a robot and rotating its API key.
-- `irb-firmware-notice` in the shell: announces a new version on every page except full-screen ones, installs it and shows
+- `irb-firmware-notice` in the shell: announces a new version on Home, except during a cleaning run, installs it and shows
   the progress. A good result disappears after 8 seconds. After **Later** the update stays available under
   **Settings** > **Robot software**, with a dot on the Settings tab. `irb-robot-firmware-update` shows that card on the
-  settings and the detail view; without firmware on the server the detail view signs and sends a `firmware.bin` from the
-  browser (`FirmwareStore`, `FirmwareUpdater`). Both use `irb-firmware-status`. See `Firmware/README.md` for the steps.
+  settings; without firmware on the server the detail view signs and sends a `firmware.bin` from the browser
+  (`FirmwareStore`, `FirmwareUpdater`). Both use `irb-firmware-status`, which goes to Home after **Install**. See `Firmware/README.md` for the steps.

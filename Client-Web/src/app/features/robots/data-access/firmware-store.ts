@@ -30,7 +30,7 @@ const initialState: FirmwareState = {
 
 const STEP_TEXTS: Record<FirmwareStep, string> = {
   idle: '',
-  sending: 'Sending. Keep the M5Stack powered on.',
+  sending: 'Sent as soon as the robot stands still. Keep the M5Stack powered on.',
   restarting: 'The M5Stack restarts.',
   trial: 'Almost done. The M5Stack checks the new version.',
   done: 'The new version is installed and works.',

@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
+import { Router } from '@angular/router';
 import { injectDispatch } from '@ngrx/signals/events';
 import { FirmwareStore } from '../data-access/firmware-store';
 import { firmwarePageEvents } from '../data-access/firmware.events';
@@ -21,6 +22,7 @@ export class FirmwareStatus {
 
   protected readonly store = inject(FirmwareStore);
   private readonly dispatch = injectDispatch(firmwarePageEvents);
+  private readonly router = inject(Router);
 
   protected readonly release = computed(() => this.store.releases()[this.robotId()]);
   protected readonly step = computed(() => (this.store.robotId() === this.robotId() ? this.store.step() : 'idle'));
@@ -81,5 +83,7 @@ export class FirmwareStatus {
 
   protected install(): void {
     this.dispatch.releaseInstallClicked(this.robotId());
+    // Home shows the progress, also for an update that was started in the settings.
+    void this.router.navigateByUrl('/clean');
   }
 }

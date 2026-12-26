@@ -32,6 +32,9 @@ internal sealed class FakeUpdatePage : IDisposable
 
     public bool Moving { get; set; }
 
+    /// <summary>How many uploads are refused before the robot stands still.</summary>
+    public int BusyAnswers { get; set; }
+
     public bool Confirmed { get; set; } = true;
 
     public byte[]? Installed { get; private set; }
@@ -96,7 +99,7 @@ internal sealed class FakeUpdatePage : IDisposable
             return;
         }
 
-        if (Moving)
+        if (Moving || BusyAnswers-- > 0)
         {
             await WriteAsync(stream, "409 Conflict", "The robot is busy or moving");
             return;

@@ -103,7 +103,7 @@ public sealed class RobotFirmwareEndpointTests
     }
 
     [TestMethod]
-    public async Task InstallRelease_RobotHasOlderVersion_ServerSignsAndSendsTheLatest()
+    public async Task InstallRelease_RobotFirstBusy_ServerTriesAgainAndSendsTheLatest()
     {
         // Arrange
         var folder = Directory.CreateTempSubdirectory("irb-firmware");
@@ -119,6 +119,7 @@ public sealed class RobotFirmwareEndpointTests
             using var client = factory.CreateClient();
             var robot = await RegisterRobotAsync(client, _page.Host);
             await ConnectAsync(factory, robot, "0.9.1");
+            _page.BusyAnswers = 1;
             var url = $"/api/v1/robots/{robot.Robot.Id}/firmware/release";
 
             // Act
