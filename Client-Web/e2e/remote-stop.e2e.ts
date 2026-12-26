@@ -53,45 +53,48 @@ async function touch(cdp: CDPSession, type: 'touchStart' | 'touchMove' | 'touchE
   await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points as never });
 }
 
-test('STOP works with a second finger while a stick is held, and the held stick cannot restart the robot', async ({
-  page,
-}) => {
-  const commands = await openRemote(page);
+/** Pushes the speed stick forward. Upright phone: the page is turned, so forward is to the right of the screen. */
+async function pushForward(page: Page, cdp: CDPSession): Promise<void> {
   const speed = await centerOf(page.getByRole('slider', { name: 'Speed' }));
-  const stop = await centerOf(page.getByRole('button', { name: 'STOP' }));
+  await touch(cdp, 'touchStart', [{ ...speed, id: 1 }]);
+  await touch(cdp, 'touchMove', [{ x: speed.x + 60, y: speed.y, id: 1 }]);
+}
+
+test('there is no STOP button, and letting go of the stick stops the robot', async ({ page }) => {
+  const commands = await openRemote(page);
+  await expect(page.getByRole('button', { name: 'STOP' })).toHaveCount(0);
   const cdp = await page.context().newCDPSession(page);
 
-  // Upright phone: the page is turned, so forward is to the right of the screen.
-  const thumb = { x: speed.x + 60, y: speed.y, id: 1 };
-  await touch(cdp, 'touchStart', [{ ...speed, id: 1 }]);
-  await touch(cdp, 'touchMove', [thumb]);
+  await pushForward(page, cdp);
   await expect.poll(() => commands.filter(isDriving).length).toBeGreaterThan(2);
-
-  await touch(cdp, 'touchStart', [thumb, { ...stop, id: 2 }]);
-  await expect.poll(() => commands.some((c) => c.t === 'stop'), { timeout: 2000 }).toBe(true);
-
-  // The finger on STOP lets go; the thumb is still on the stick and moves a little.
-  for (let i = 0; i < 10; i++) {
-    await touch(cdp, 'touchMove', [{ ...thumb, x: thumb.x - i }]);
-    await page.waitForTimeout(50);
-  }
-  const afterStop = commands.slice(commands.findIndex((c) => c.t === 'stop'));
-  expect(afterStop.filter(isDriving)).toEqual([]);
-
-  // A new touch on the stick drives again.
   await touch(cdp, 'touchEnd', []);
-  await touch(cdp, 'touchStart', [{ ...speed, id: 3 }]);
-  await touch(cdp, 'touchMove', [{ ...thumb, id: 3 }]);
-  await expect.poll(() => commands.slice(commands.findIndex((c) => c.t === 'stop')).some(isDriving)).toBe(true);
-  await touch(cdp, 'touchEnd', []);
+  await expect.poll(() => commands.at(-1)).toMatchObject({ t: 'drive', l: 0, r: 0 });
 });
 
-test('STOP works with one finger and with the keyboard', async ({ page }) => {
+test('leaving the page stops the drive commands, also with a held stick', async ({ page }) => {
   const commands = await openRemote(page);
-  const stop = page.getByRole('button', { name: 'STOP' });
-  await stop.tap();
+  const cdp = await page.context().newCDPSession(page);
+  await pushForward(page, cdp);
+  await expect.poll(() => commands.filter(isDriving).length).toBeGreaterThan(2);
+
+  await page.getByRole('button', { name: 'Close remote' }).dispatchEvent('click');
+  await expect(page).toHaveURL(/clean/);
+  const sent = commands.filter(isDriving).length;
+  await page.waitForTimeout(400);
+  expect(commands.filter(isDriving).length).toBe(sent);
+});
+
+test('touching a stick stops a robot that drives to the dock, and Space stops it on a keyboard', async ({ page }) => {
+  const commands = await openRemote(page);
+  const cdp = await page.context().newCDPSession(page);
+  await page.getByRole('button', { name: 'Send robot to dock' }).tap();
+  await expect.poll(() => commands.some((c) => c.t === 'dock')).toBe(true);
+
+  const speed = await centerOf(page.getByRole('slider', { name: 'Speed' }));
+  await touch(cdp, 'touchStart', [{ ...speed, id: 1 }]);
   await expect.poll(() => commands.filter((c) => c.t === 'stop').length).toBe(1);
-  await stop.focus();
-  await page.keyboard.press('Enter');
+  await touch(cdp, 'touchEnd', []);
+
+  await page.keyboard.press('Space');
   await expect.poll(() => commands.filter((c) => c.t === 'stop').length).toBe(2);
 });
