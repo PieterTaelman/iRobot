@@ -425,6 +425,7 @@ void handleUiAction(touchui::Action action) {
         g_ui.beepClick();
         return;
     }
+
     if (action == touchui::Action::WifiSetup) {
         if (updating()) return;
         // In setup mode the same button restarts without the request, which goes back to the saved Wi-Fi.
@@ -626,7 +627,7 @@ void handleInboundMessage(const std::string& json) {
             break;
 
         case proto::InboundType::TagScan:
-            // A scan that already runs goes on: starting again would clear the numbers on the Tag tab.
+            // A scan that already runs goes on: starting again would empty the radar for a moment.
             if (!msg.tagScanOn) {
                 g_tag.stop();
             } else if (!g_tag.running() && !startTagScan()) {

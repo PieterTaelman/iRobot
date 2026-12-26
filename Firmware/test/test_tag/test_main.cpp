@@ -169,23 +169,6 @@ void test_list_stays_small_and_drops_the_oldest() {
     TEST_ASSERT_TRUE(t.seen(1, -60, 2000) == Verdict::Ours);
 }
 
-void test_signal_stats() {
-    SignalStats s;
-    TEST_ASSERT_EQUAL(0, s.percentile(50));
-    for (int rssi = -100; rssi < -50; ++rssi) s.add(rssi);  // 50 measurements
-    TEST_ASSERT_EQUAL(50, s.count());
-    TEST_ASSERT_EQUAL(-100, s.percentile(0));
-    TEST_ASSERT_EQUAL(-96, s.percentile(10));
-    TEST_ASSERT_EQUAL(-76, s.percentile(50));
-    TEST_ASSERT_EQUAL(-51, s.percentile(100));
-    s.clear();
-    TEST_ASSERT_EQUAL(0, s.count());
-    s.add(-200);
-    s.add(10);
-    TEST_ASSERT_EQUAL(SignalStats::kWeakest, s.percentile(0));
-    TEST_ASSERT_EQUAL(SignalStats::kStrongest, s.percentile(100));
-}
-
 void test_nearby_puts_our_tag_first_with_its_name() {
     Tracker t;
     std::array<Nearby, Tracker::kMaxNearby> list;
@@ -255,7 +238,6 @@ int main() {
     RUN_TEST(test_strongest_fresh_signal_goes_first);
     RUN_TEST(test_weak_signal_is_not_asked);
     RUN_TEST(test_list_stays_small_and_drops_the_oldest);
-    RUN_TEST(test_signal_stats);
     RUN_TEST(test_nearby_puts_our_tag_first_with_its_name);
     RUN_TEST(test_nearby_shows_our_tag_once_and_forgets_silent_others);
     RUN_TEST(test_nearby_never_overflows);
