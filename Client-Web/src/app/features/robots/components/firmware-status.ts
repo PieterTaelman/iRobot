@@ -83,7 +83,7 @@ export class FirmwareStatus {
 
   protected install(): void {
     this.dispatch.releaseInstallClicked(this.robotId());
-    // Home shows the progress, and nothing there starts the robot by accident.
+    // Home shows the progress, also for an update that was started in the settings.
     void this.router.navigateByUrl('/clean');
   }
 }
