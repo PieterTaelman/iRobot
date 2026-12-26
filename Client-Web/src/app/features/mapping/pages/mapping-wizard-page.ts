@@ -251,7 +251,7 @@ const REC_DONE_FALLBACK_MS = 1500;
       } @else {
         <!-- Add more / Save & Dock overlay -->
         <div
-          class="pointer-events-none fixed inset-x-0 top-0 z-20 flex items-center justify-between gap-2 px-4 pt-[calc(0.75rem+env(safe-area-inset-top))]"
+          class="pointer-events-none fixed inset-x-0 top-0 z-20 flex items-center justify-between gap-2 px-4 pt-[calc(0.75rem+var(--irb-safe-top))]"
         >
           <div
             class="pointer-events-auto rounded-full bg-irb-panel/92 px-4 py-2 text-xs font-semibold text-irb-text shadow-sm backdrop-blur-md"
@@ -276,9 +276,7 @@ const REC_DONE_FALLBACK_MS = 1500;
           </a>
         </div>
 
-        <div
-          class="fixed right-4 bottom-[calc(1.5rem+env(safe-area-inset-bottom))] z-20 grid w-52 gap-2.5 [@media(max-height:480px)]:w-[27rem] [@media(max-height:480px)]:grid-cols-2"
-        >
+        <div class="fixed right-4 bottom-[calc(1.5rem+var(--irb-safe-bottom))] z-20 grid w-52 gap-2.5">
           <button type="button" class="irb-btn-primary w-full shadow-lg" (click)="saveAndDock()">
             Save &amp; Dock
           </button>

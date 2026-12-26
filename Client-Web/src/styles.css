@@ -105,6 +105,15 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Safari on iPhone zooms in on a field with smaller text, and then stays zoomed in on every next page. */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
 @layer base {
   :focus-visible {
     outline: 2px solid var(--irb-accent);
@@ -118,22 +127,36 @@ body {
 
 @layer components {
   /*
-   * Landscape page on an upright phone, turned a quarter clockwise (see landscape-stage.ts).
+   * Page turned a quarter, because the phone is held differently than the page needs (see landscape-stage.ts).
    * The transform also makes every position: fixed child follow this box instead of the screen.
    */
-  .irb-landscape-stage {
+  .irb-stage-clockwise,
+  .irb-stage-counterclockwise {
     --irb-stage-height: 100dvw;
+    position: fixed;
+    width: 100dvh;
+    height: 100dvw;
+    transform-origin: top left;
+  }
+
+  .irb-stage-clockwise {
     --irb-safe-top: env(safe-area-inset-right);
     --irb-safe-right: env(safe-area-inset-bottom);
     --irb-safe-bottom: env(safe-area-inset-left);
     --irb-safe-left: env(safe-area-inset-top);
-    position: fixed;
     top: 0;
     left: 100dvw;
-    width: 100dvh;
-    height: 100dvw;
     transform: rotate(90deg);
-    transform-origin: top left;
+  }
+
+  .irb-stage-counterclockwise {
+    --irb-safe-top: env(safe-area-inset-left);
+    --irb-safe-right: env(safe-area-inset-top);
+    --irb-safe-bottom: env(safe-area-inset-right);
+    --irb-safe-left: env(safe-area-inset-bottom);
+    top: 100dvh;
+    left: 0;
+    transform: rotate(-90deg);
   }
 
   .irb-grid-bg {
@@ -150,7 +173,7 @@ body {
     gap: 1rem;
     max-width: 720px;
     margin: 0 auto;
-    padding: 1rem 1rem calc(var(--irb-tabbar-height) + env(safe-area-inset-bottom) + 1.5rem);
+    padding: 1rem 1rem calc(var(--irb-tabbar-height) + var(--irb-safe-bottom) + 1.5rem);
     box-sizing: border-box;
   }
 

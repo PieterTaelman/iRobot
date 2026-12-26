@@ -23,7 +23,7 @@ import { runsPageEvents } from '../data-access/runs.events';
   imports: [NgTemplateOutlet, RouterLink, MapCanvas],
   template: `
     <div
-      class="flex h-[calc(100dvh-var(--irb-topbar-height)-var(--irb-tabbar-height)-env(safe-area-inset-bottom))] flex-col overflow-hidden"
+      class="flex h-[calc(var(--irb-stage-height)-var(--irb-topbar-height)-var(--irb-tabbar-height)-var(--irb-safe-bottom))] flex-col overflow-hidden"
     >
       <!-- Upper blueprint map stage -->
       <div class="irb-grid-bg relative flex-1 overflow-hidden">

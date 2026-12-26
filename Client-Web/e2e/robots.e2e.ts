@@ -32,6 +32,6 @@ test('shows the Robots page with mobile navigation', async ({ page }) => {
 
   await page.goto('/robots');
   await expect(page.getByRole('heading', { name: 'Robots' })).toBeVisible();
-  await expect(page.getByText('Roomba 965')).toBeVisible();
+  await expect(page.getByRole('link', { name: /Roomba 965/ })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Primary navigation' })).toBeVisible();
 });

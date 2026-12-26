@@ -105,3 +105,48 @@ test('deletes every map after a question, also the one the robot cleans with', a
   await page.getByRole('button', { name: 'Delete map', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Ground floor (v1)' })).toHaveCount(0);
 });
+
+test('keeps /map upright when the phone lies on its side, and it still scrolls', async ({ page }) => {
+  await fakeBackend(page);
+  await page.goto('/map');
+  const heading = page.getByRole('heading', { name: 'Maps' });
+  await expect(heading).toBeVisible();
+
+  const cdp = await page.context().newCDPSession(page);
+  const lieDown = (type: 'landscapePrimary' | 'landscapeSecondary', angle: number) =>
+    cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 780,
+      height: 390,
+      deviceScaleFactor: 1,
+      mobile: true,
+      screenOrientation: { type, angle },
+    });
+  const tab = page.getByRole('link', { name: 'Settings' });
+
+  // The top of the phone points left, so the tabs belong on the right of the screen.
+  await lieDown('landscapePrimary', 90);
+  await expect.poll(async () => (await tab.boundingBox())!.x).toBeGreaterThan(600);
+  await expect(heading).toBeInViewport({ ratio: 1 });
+
+  await lieDown('landscapeSecondary', 270);
+  await expect.poll(async () => (await tab.boundingBox())!.x).toBeLessThan(100);
+  await page.getByRole('button', { name: 'Delete map Ground floor' }).tap();
+  const question = page.getByRole('button', { name: 'Delete map', exact: true });
+  await question.scrollIntoViewIfNeeded();
+  await expect(question).toBeInViewport({ ratio: 1 });
+});
+
+test('adds a map through the plus button', async ({ page }) => {
+  await fakeBackend(page);
+  await page.goto('/map');
+  await expect(page.getByLabel('New map')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add map' }).tap();
+  const name = page.getByLabel('New map');
+  await expect(name).toBeFocused();
+  // Safari on iPhone zooms the page in on fields with smaller text.
+  await expect(name).toHaveCSS('font-size', '16px');
+  await name.fill('Upstairs');
+  const created = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/maps'));
+  await page.getByRole('button', { name: 'Create' }).tap();
+  expect((await created).postDataJSON()).toMatchObject({ name: 'Upstairs' });
+});
