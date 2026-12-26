@@ -77,7 +77,6 @@ tag::View TagScanner::view() const {
     }
     v.running = wanted_;
     v.paused = paused_;
-    v.place = place_;
     v.problem = problem_;
     return v;
 }
