@@ -396,8 +396,8 @@ internal sealed class SimState
             devices = TagScanOn
                 ? new[]
                 {
-                    new { id = 1, kind = "dog", name = "Fresh 'n Rebel B.V.", rssi, age = 400 },
-                    new { id = 2, kind = "unknown", name = string.Empty, rssi = -88, age = 2100 },
+                    new { id = 100_001, kind = "dog", name = "Fresh 'n Rebel B.V.", rssi, age = 400, model = "accessory" },
+                    new { id = 100_002, kind = "unknown", name = string.Empty, rssi = -88, age = 2100, model = "airtag" },
                 }
                 : [],
         };

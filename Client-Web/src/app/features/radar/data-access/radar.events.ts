@@ -6,8 +6,10 @@ export const radarPageEvents = eventGroup({
   events: {
     /** True starts the Bluetooth scan on the robot, false stops it. */
     scanSwitched: type<boolean>(),
-    /** The radar follows this tag from now on. `tagId` is its number in the running scan, if there is one. */
-    favouriteLocked: type<{ robotId: string; name: string; tagId: number | null }>(),
+    /** Empties the list of detected tags. The payload is the robot ID. */
+    listReset: type<string>(),
+    /** The radar follows this tag from now on. `name` is empty as long as the tag did not tell its brand. */
+    favouriteLocked: type<{ robotId: string; name: string; tagId: number; label: string }>(),
     /** The payload is the robot ID. */
     favouriteReleased: type<string>(),
     favouriteCalibrated: type<{ robotId: string; rssiAtOneMeter: number }>(),

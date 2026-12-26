@@ -153,13 +153,15 @@ export interface RobotScreenEvent {
 
 /** A Bluetooth tag the robot hears. The strength gives a rough distance and never a direction. */
 export interface DetectedTag {
-  /** Stays the same until the tag changes its Bluetooth address. */
+  /** Stays the same until the tag changes its Bluetooth address. See `hasAddressId`. */
   id: number;
   /** `unknown` as long as the tag did not tell its brand. */
   kind: 'dog' | 'other' | 'unknown';
   name: string;
   rssi: number;
   ageMs: number;
+  /** Missing with robot software before 0.12.0. */
+  model?: 'accessory' | 'airtag' | 'airpods' | 'apple' | null;
 }
 
 export interface TagScan {

@@ -82,6 +82,7 @@ struct TagScanMessage {
         std::string name;
         int rssi = 0;
         uint32_t ageMs = 0;
+        std::string model;  // "accessory", "airtag", "airpods" or "apple"
     };
     bool running = false;
     bool paused = false;

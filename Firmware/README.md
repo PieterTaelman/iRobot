@@ -54,7 +54,9 @@ the robot may drive.
 
 How it works: the tag changes its Bluetooth address regularly, so the Core2 connects once to every new Find My address
 with a signal of at least -85 dBm and reads the brand. After that it only listens. It cannot tell two tags of the same
-brand apart.
+brand apart. Accessories go before AirTags, AirPods and Apple devices, which send the same kind of message; two bits in it
+tell them apart. After a failed attempt the Core2 waits 30 seconds and then longer each time, but only 5 seconds when the
+signal became 10 dB stronger. The brands stay known after **Stop** and **Start**, until the Core2 restarts.
 
 1. Leave the robot in its dock, open **Tag** and tap **Start**. This also clears the previous numbers.
 2. Tap **Inside** and carry the tag through the house for a few minutes. Include the farthest room.
@@ -73,8 +75,9 @@ No signal must never count as "outside": an empty battery looks the same.
 
 The radar page in the app (`/radar`) shows the same scan. It can start and stop it with the message `tag.scan`, without
 clearing the numbers of a measurement that already runs. The Core2 reports every second in a `tag` message whether the
-scan runs, and up to 6 tags: the dog's tag first, then the strongest others of the last 30 seconds, with their brand if
-they told it. The strength in this list is smoothed.
+scan runs, and up to 10 tags: the dog's tag first, then the strongest others of the last 30 seconds, with their brand if
+they told it and the kind of device (`model`). The `id` is made from the Bluetooth address, so it is the same in every
+scan until the address changes. The strength in this list is smoothed.
 
 ## Update over Wi-Fi
 

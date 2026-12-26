@@ -376,12 +376,14 @@ public static class RobotWebSocketEndpoint
                 }
 
                 TryGetString(item, "name", out var name);
+                TryGetString(item, "model", out var model);
                 devices.Add(new RobotTagDto(
                     GetInt(item, "id"),
                     kind!,
                     name ?? string.Empty,
                     GetInt(item, "rssi"),
-                    GetInt(item, "age")));
+                    GetInt(item, "age"),
+                    model));
             }
         }
 

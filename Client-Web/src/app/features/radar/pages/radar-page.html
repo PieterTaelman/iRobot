@@ -27,7 +27,7 @@
     @if (favourite(); as locked) {
       <div class="flex items-center justify-between gap-2">
         <span class="irb-chip is-accent min-w-0"
-          ><span class="truncate">Tracking {{ locked.name }}</span></span
+          ><span class="truncate">Tracking {{ favouriteName() }}</span></span
         >
         @if (trend(); as current) {
           <span class="irb-chip shrink-0" [class.is-ok]="current.kind === 'closer'">
@@ -62,6 +62,9 @@
     @if (noSignal()) {
       <p class="m-0 rounded-xl bg-irb-accent-soft px-3 py-2 text-sm text-irb-text">
         This does not mean the dog is outside. The tag may be blocked or its battery empty.
+        @if (favourite()?.unnamed) {
+          It may also have a new Bluetooth address. Then it is in the list as a new device: lock that one.
+        }
       </p>
     } @else if (inRange()) {
       <p class="m-0 text-xs text-irb-muted">Rough distance from the signal strength. The direction is unknown.</p>
@@ -102,12 +105,23 @@
 
   @if (scanning() || detected().length > 0) {
     <section class="irb-card" aria-label="Detected">
-      <h2 class="m-0 text-sm font-bold text-irb-text">{{ scanning() ? 'Detected' : 'Detected in the last scan' }}</h2>
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="m-0 text-sm font-bold text-irb-text">Detected</h2>
+        @if (detected().length > 0) {
+          <button
+            type="button"
+            class="irb-touch -my-3 -mr-1 cursor-pointer border-0 bg-transparent px-1 text-xs text-irb-muted underline"
+            (click)="resetList()"
+          >
+            Reset list
+          </button>
+        }
+      </div>
       @if (!scanning()) {
         <p class="m-0 text-xs text-irb-muted">Not live. The tags may have moved since then.</p>
       }
       @if (!favourite() && detected().length > 0) {
-        <p class="m-0 text-xs text-irb-muted">Tap a star to lock a tag. The radar then follows only that one.</p>
+        <p class="m-0 text-xs text-irb-muted">Tap a star to lock a device. The radar then follows only that one.</p>
       }
       <ul class="m-0 list-none p-0">
         @for (tag of detected(); track tag.id) {
