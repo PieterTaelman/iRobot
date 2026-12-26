@@ -2,7 +2,7 @@ import { DetectedTag } from '../../../core/robot-link/robot-link.models';
 import { TagSample, calibrationLevel, describeDistance, findFavourite, tagTrend } from './tag-tracking';
 
 const named = (name: string) => ({ name, rssiAtOneMeter: null });
-const tag = (id: number, name: string, ageMs = 500): DetectedTag => ({ id, kind: 'other', name, rssi: -60, ageMs });
+const tag = (id: number, name: string, ageMs = 500): DetectedTag => ({ id, name, rssi: -60, ageMs });
 /** One sample every 2 seconds, the last one at time 0. */
 const samples = (...rssi: number[]): TagSample[] =>
   rssi.map((value, i) => ({ at: (i - rssi.length + 1) * 2000, rssi: value }));

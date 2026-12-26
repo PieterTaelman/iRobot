@@ -13,7 +13,7 @@ describe('RadarPage', () => {
   let fixture: ComponentFixture<RadarPage>;
   const sendTagScan = vi.fn();
   const add = vi.fn();
-  const dog: DetectedTag = { id: 1, kind: 'dog', name: "Fresh 'n Rebel B.V.", rssi: -64, ageMs: 400 };
+  const rebel: DetectedTag = { id: 1, name: "Fresh 'n Rebel B.V.", rssi: -64, ageMs: 400 };
 
   const root = () => fixture.nativeElement as HTMLElement;
   const litRings = () => root().querySelectorAll('.irb-radar-lit').length;
@@ -51,38 +51,75 @@ describe('RadarPage', () => {
 
   afterEach(() => vi.useRealTimers());
 
-  it('lights the ring of the dog and lists everything that was detected', () => {
-    receive({ devices: [dog, { id: 2, kind: 'unknown', name: '', rssi: -90, ageMs: 2000 }] });
+  it('lights the ring of a tag with a brand and lists everything that was detected', () => {
+    receive({ devices: [rebel, { id: 2, name: '', rssi: -90, ageMs: 2000 }] });
 
     expect(litRings()).toBe(1);
     expect(root().querySelector('[role=img]')?.getAttribute('aria-label')).toContain("Close. Fresh 'n Rebel B.V.");
     const rows = Array.from(root().querySelectorAll('li')).map((li) => li.textContent);
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toContain("Dog's tag");
+    expect(rows[0]).toContain("Fresh 'n Rebel B.V.");
     expect(rows[1]).toContain('Unknown tag');
   });
 
-  it('never lights a ring for another tag and warns that no signal is not outside', () => {
-    receive({ devices: [{ ...dog, kind: 'other', name: 'Chipolo' }] });
+  it('shows the strongest tag without a favourite, and a tag with a brand before a phone', () => {
+    const phone: DetectedTag = { id: 5, name: '', rssi: -40, ageMs: 100, model: 'apple' };
+    const label = () => root().querySelector('[role=img]')?.getAttribute('aria-label');
+    receive({ devices: [phone, { ...rebel, rssi: -80 }, { ...rebel, id: 2, name: 'Chipolo' }] });
+    expect(label()).toContain('Close. Chipolo');
 
-    expect(litRings()).toBe(0);
-    expect(root().textContent).toContain('No signal');
-    expect(root().textContent).toContain('does not mean the dog is outside');
+    receive({ devices: [] });
+    vi.advanceTimersByTime(35_000);
+    receive({ devices: [phone] });
+    expect(label()).toContain('Very close. Apple');
   });
 
-  it('loses the dog after half a minute without a signal', () => {
-    receive({ devices: [{ ...dog, ageMs: 240_000 }] });
+  it('says that nothing is nearby after half a minute without a signal', () => {
+    receive({ devices: [{ ...rebel, ageMs: 240_000 }] });
 
     expect(litRings()).toBe(0);
-    expect(root().textContent).toContain('last heard 4 min ago');
+    expect(root().textContent).toContain('Nothing nearby');
+    expect(root().querySelector('li')?.textContent).toContain('4 min ago');
+  });
+
+  it('opens the details of a device, keeps them live and tracks it from there', () => {
+    const dialog = () => root().querySelector('[role=dialog]');
+    const press = (text: string) =>
+      Array.from(root().querySelectorAll('button'))
+        .find((b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === text)
+        ?.click();
+    const tag: DetectedTag = {
+      ...rebel,
+      id: 70_001,
+      model: 'accessory',
+      address: 'D4:12:AB:00:11:22',
+      battery: 2,
+      away: true,
+    };
+    receive({ devices: [tag] });
+    press("Details of Fresh 'n Rebel B.V.");
+    vi.advanceTimersByTime(60_000);
+    receive({ devices: [{ ...tag, rssi: -80 }] });
+
+    const text = dialog()?.textContent;
+    for (const part of ['Find My tag', 'Further', '-80 dBm', '-64 dBm', '1 min ago', 'Low', 'Not nearby', tag.address])
+      expect(text).toContain(part);
+    expect(text).not.toContain('Distance');
+
+    press('Track on the radar');
+    fixture.detectChanges();
+    expect(root().textContent).toContain("Tracking Fresh 'n Rebel B.V.");
+    press('Close');
+    fixture.detectChanges();
+    expect(dialog()).toBeNull();
   });
 
   it('lights nothing while paused, and drops old data when the robot goes silent', () => {
-    receive({ paused: true, devices: [dog] });
+    receive({ paused: true, devices: [rebel] });
     expect(litRings()).toBe(0);
     expect(root().textContent).toContain('Paused');
 
-    receive({ devices: [dog] });
+    receive({ devices: [rebel] });
     expect(litRings()).toBe(1);
     vi.advanceTimersByTime(6000);
     fixture.detectChanges();
@@ -91,7 +128,7 @@ describe('RadarPage', () => {
   });
 
   it('keeps the detected tags after the scan stops, without lighting a ring', () => {
-    receive({ devices: [dog] });
+    receive({ devices: [rebel] });
     receive({ running: false });
     vi.advanceTimersByTime(120_000);
     receive({ running: false });
@@ -112,8 +149,8 @@ describe('RadarPage', () => {
       return root().textContent;
     };
 
-    receive({ devices: [dog] });
-    receive({ devices: [{ ...dog, id: 3, name: 'Chipolo', kind: 'other' }] }, 'bot-2');
+    receive({ devices: [rebel] });
+    receive({ devices: [{ ...rebel, id: 3, name: 'Chipolo' }] }, 'bot-2');
     expect(reopen()).toContain("Fresh 'n Rebel B.V.");
     expect(root().textContent).not.toContain('Chipolo');
     localStorage.setItem('irb.radar.detected', 'broken');
@@ -121,11 +158,11 @@ describe('RadarPage', () => {
   });
 
   it('keeps every tag that was heard until Reset, also in the next scan', () => {
-    const airTag: DetectedTag = { id: 70_001, kind: 'unknown', name: '', model: 'airtag', rssi: -80, ageMs: 500 };
+    const airTag: DetectedTag = { id: 70_001, name: '', model: 'airtag', rssi: -80, ageMs: 500 };
     const rows = () => Array.from(root().querySelectorAll('li')).map((li) => li.textContent);
-    receive({ devices: [dog, airTag] });
+    receive({ devices: [rebel, airTag] });
     vi.advanceTimersByTime(40_000);
-    receive({ devices: [{ ...dog, id: 2 }] });
+    receive({ devices: [{ ...rebel, id: 2 }] });
     expect(rows()).toHaveLength(2);
     expect(rows()[1]).toContain('AirTag 1171');
     expect(rows()[1]).toContain('No signal');
@@ -145,7 +182,7 @@ describe('RadarPage', () => {
   });
 
   it('follows a locked tag, tells its movement and gives meters after calibration', () => {
-    const chipolo: DetectedTag = { id: 7, kind: 'other', name: 'Chipolo', rssi: -80, ageMs: 100 };
+    const chipolo: DetectedTag = { id: 7, name: 'Chipolo', rssi: -80, ageMs: 100 };
     const button = (label: string) =>
       Array.from(root().querySelectorAll('button')).find(
         (b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === label,
@@ -153,10 +190,10 @@ describe('RadarPage', () => {
     const walk = (...levels: number[]) => {
       for (const rssi of levels) {
         vi.advanceTimersByTime(2000);
-        receive({ devices: [dog, { ...chipolo, rssi }] });
+        receive({ devices: [rebel, { ...chipolo, rssi }] });
       }
     };
-    receive({ devices: [dog, chipolo] });
+    receive({ devices: [rebel, chipolo] });
     button('Lock Chipolo as favourite')?.click();
 
     walk(-80, -80, -80, -80, -68, -62, -60, -60);
@@ -170,19 +207,21 @@ describe('RadarPage', () => {
     expect(root().textContent).toMatch(/about \d+ to \d+ m/);
     expect(root().textContent).toContain('Moving away');
 
-    // The dog's tag is still there, but it is not the locked one.
-    receive({ devices: [dog] });
+    // The other tag is still there, but it is not the locked one.
+    receive({ devices: [rebel] });
     vi.advanceTimersByTime(35_000);
-    receive({ devices: [dog] });
+    receive({ devices: [rebel] });
     expect(litRings()).toBe(0);
     expect(root().textContent).toContain('No signal');
   });
 
   it('locks a tag without a name on its address, but not with old robot software', () => {
-    const unnamed: DetectedTag = { id: 2, kind: 'unknown', name: '', rssi: -66, ageMs: 500 };
+    const unnamed: DetectedTag = { id: 2, name: '', rssi: -66, ageMs: 500 };
     receive({ devices: [unnamed] });
     expect(root().querySelector('[aria-pressed]')).toBeNull();
-    expect(root().textContent).toContain('Update the robot');
+    root().querySelector<HTMLButtonElement>('li button')?.click();
+    fixture.detectChanges();
+    expect(root().querySelector('[role=dialog]')?.textContent).toContain('Update the robot');
 
     receive({ devices: [{ ...unnamed, id: 70_001, model: 'accessory' }] });
     root().querySelector<HTMLButtonElement>('[aria-pressed]')?.click();
@@ -196,7 +235,7 @@ describe('RadarPage', () => {
   });
 
   it('ignores another robot', () => {
-    receive({ devices: [dog] }, 'bot-2');
+    receive({ devices: [rebel] }, 'bot-2');
     expect(litRings()).toBe(0);
   });
 

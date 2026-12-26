@@ -40,11 +40,21 @@ public sealed record RobotTelemetryDto(
     RobotSleepSettingsDto? Sleep = null);
 
 /// <summary>
-/// A Bluetooth tag the robot hears. Kind is dog, other, or unknown while the tag did not tell its brand.
+/// A Bluetooth tag the robot hears. Kind is unknown while the tag did not tell its brand.
 /// The strength gives a rough distance and never a direction.
 /// Model is accessory, airtag, airpods or apple, and null with robot software before 0.12.0.
+/// Address, Battery (0 full to 3 very low) and Away (not near its owner's phone) are null before 0.14.0.
 /// </summary>
-public sealed record RobotTagDto(int Id, string Kind, string Name, int Rssi, int AgeMs, string? Model = null);
+public sealed record RobotTagDto(
+    int Id,
+    string Kind,
+    string Name,
+    int Rssi,
+    int AgeMs,
+    string? Model = null,
+    string? Address = null,
+    int? Battery = null,
+    bool? Away = null);
 
 public sealed record RobotTagScanDto(bool Running, bool Paused, string? Problem, IReadOnlyList<RobotTagDto> Devices);
 

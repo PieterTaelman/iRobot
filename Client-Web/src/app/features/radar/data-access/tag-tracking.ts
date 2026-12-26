@@ -23,7 +23,7 @@ const RECENT_MS = 6000;
 const COMPARE_MS = 20_000;
 /** Smaller changes also happen while the tag lies still. */
 const MOVED_DB = 6;
-/** How fast a signal fades indoors, times ten. Walls and the dog itself make it vary a lot. */
+/** How fast a signal fades indoors, times ten. Walls and people make it vary a lot. */
 const FADE = 25;
 /** The real distance is easily this many times smaller or larger than the calculated one. */
 const UNCERTAINTY = 1.6;

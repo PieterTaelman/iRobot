@@ -377,13 +377,17 @@ public static class RobotWebSocketEndpoint
 
                 TryGetString(item, "name", out var name);
                 TryGetString(item, "model", out var model);
+                TryGetString(item, "mac", out var address);
                 devices.Add(new RobotTagDto(
                     GetInt(item, "id"),
                     kind!,
                     name ?? string.Empty,
                     GetInt(item, "rssi"),
                     GetInt(item, "age"),
-                    model));
+                    model,
+                    address,
+                    item.TryGetProperty("bat", out _) ? GetInt(item, "bat") : null,
+                    item.TryGetProperty("away", out _) ? GetBool(item, "away") : null));
             }
         }
 

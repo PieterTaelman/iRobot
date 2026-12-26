@@ -59,9 +59,9 @@
       <div class="text-sm text-irb-muted">{{ headline().detail }}</div>
     </div>
 
-    @if (noSignal()) {
+    @if (noSignal() && favourite()) {
       <p class="m-0 rounded-xl bg-irb-accent-soft px-3 py-2 text-sm text-irb-text">
-        This does not mean the dog is outside. The tag may be blocked or its battery empty.
+        This does not mean that the tag is gone. It may be blocked or its battery empty.
         @if (favourite()?.unnamed) {
           It may also have a new Bluetooth address. Then it is in the list as a new device: lock that one.
         }
@@ -121,40 +121,45 @@
         <p class="m-0 text-xs text-irb-muted">Not live. The tags may have moved since then.</p>
       }
       @if (!favourite() && detected().length > 0) {
-        <p class="m-0 text-xs text-irb-muted">Tap a star to lock a device. The radar then follows only that one.</p>
+        <p class="m-0 text-xs text-irb-muted">
+          Tap a device for its details, or a star to lock it. The radar then follows only that one.
+        </p>
       }
       <ul class="m-0 list-none p-0">
         @for (tag of detected(); track tag.id) {
           <li class="flex items-center gap-3 border-0 border-t border-solid border-irb-border py-2.5 first:border-t-0">
-            <span
-              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
-              [class]="
-                tag.isFavourite || (tag.isDog && !favourite())
-                  ? 'bg-irb-accent-soft text-irb-accent'
-                  : 'bg-irb-subtle text-irb-muted'
-              "
+            <button
+              type="button"
+              class="flex min-w-0 flex-1 cursor-pointer items-center gap-3 border-0 bg-transparent p-0 text-left"
+              [attr.aria-label]="'Details of ' + tag.name"
+              (click)="open(tag)"
             >
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 24 24"
-                class="h-5 w-5"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
+              <span
+                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+                [class]="tag.isFavourite ? 'bg-irb-accent-soft text-irb-accent' : 'bg-irb-subtle text-irb-muted'"
               >
-                <path stroke-linecap="round" stroke-linejoin="round" d="M7 7l10 10-5 5V2l5 5L7 17" />
-              </svg>
-            </span>
-            <div class="min-w-0 flex-1">
-              <div class="truncate text-sm font-semibold text-irb-text">{{ tag.name }}</div>
-              <div class="text-xs text-irb-muted">{{ tag.hint }}</div>
-            </div>
-            <div class="shrink-0 text-right">
-              <div class="text-sm font-semibold text-irb-text">
-                {{ tag.heard || !scanning() ? zones[tag.zone] : 'No signal' }}
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  class="h-5 w-5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M7 7l10 10-5 5V2l5 5L7 17" />
+                </svg>
+              </span>
+              <div class="min-w-0 flex-1">
+                <div class="truncate text-sm font-semibold text-irb-text">{{ tag.name }}</div>
+                <div class="text-xs text-irb-muted">{{ tag.hint }}</div>
               </div>
-              <div class="text-xs text-irb-muted tabular-nums">{{ tag.rssi }} dBm · {{ tag.age }}</div>
-            </div>
+              <div class="shrink-0 text-right">
+                <div class="text-sm font-semibold text-irb-text">
+                  {{ tag.heard || !scanning() ? zones[tag.zone] : 'No signal' }}
+                </div>
+                <div class="text-xs text-irb-muted tabular-nums">{{ tag.rssi }} dBm · {{ tag.age }}</div>
+              </div>
+            </button>
             @if (tag.canLock) {
               <button
                 type="button"
@@ -189,3 +194,7 @@
     </section>
   }
 </div>
+
+@if (opened(); as tag) {
+  <irb-tag-details-sheet [tag]="tag" (closed)="open(null)" (lockToggled)="toggleFavourite(tag)" />
+}

@@ -36,7 +36,17 @@ test('starts the Bluetooth scan and shows what the robot detects', async ({ page
           paused: false,
           devices: running
             ? [
-                { id: 70001, kind: 'dog', name: "Fresh 'n Rebel B.V.", rssi: -64, age: 1200, model: 'accessory' },
+                {
+                  id: 70001,
+                  kind: 'named',
+                  name: "Fresh 'n Rebel B.V.",
+                  rssi: -64,
+                  age: 1200,
+                  model: 'accessory',
+                  mac: 'D4:12:AB:00:11:22',
+                  bat: 1,
+                  away: false,
+                },
                 { id: 70002, kind: 'unknown', name: '', rssi: -88, age: 3000, model: 'airtag' },
               ]
             : [],
@@ -63,6 +73,12 @@ test('starts the Bluetooth scan and shows what the robot detects', async ({ page
 
   // The turning beam must not make the page wider than the phone.
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+
+  await page.getByRole('button', { name: "Details of Fresh 'n Rebel B.V." }).click();
+  const details = page.getByRole('dialog', { name: "Details of Fresh 'n Rebel B.V." });
+  await expect(details.getByText('D4:12:AB:00:11:22')).toBeVisible();
+  await details.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(details).toBeHidden();
 
   await page.getByRole('button', { name: 'Stop scanning' }).click();
   await expect(page.getByText('Bluetooth is off')).toBeVisible();

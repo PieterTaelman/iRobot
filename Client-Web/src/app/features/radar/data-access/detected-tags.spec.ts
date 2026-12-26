@@ -1,6 +1,6 @@
 import { HeardTag, describeTag, mergeReport, releaseCounters } from './detected-tags';
 
-const tag = (id: number, name = '', heardAt = 0): HeardTag => ({ id, kind: 'unknown', name, rssi: -70, heardAt });
+const tag = (id: number, name = '', heardAt = 0): HeardTag => ({ id, name, rssi: -70, heardAt });
 const ids = (tags: HeardTag[]) => tags.map((t) => t.id);
 
 describe('mergeReport', () => {
@@ -11,6 +11,12 @@ describe('mergeReport', () => {
   it('shows a tag with a new address once, but two reported tags of one brand both', () => {
     expect(ids(mergeReport([tag(1, 'Rebel')], [tag(2, 'Rebel')]))).toEqual([2]);
     expect(ids(mergeReport([], [tag(1, 'Rebel'), tag(2, 'Rebel')]))).toEqual([1, 2]);
+  });
+
+  it('remembers when a tag was first heard and its strongest signal, also under a new address', () => {
+    const first = mergeReport([], [tag(1, 'Rebel', 10)]);
+    const [merged] = mergeReport(first, [{ ...tag(2, 'Rebel', 90), rssi: -80 }]);
+    expect(merged).toMatchObject({ id: 2, firstHeardAt: 10, heardAt: 90, strongest: -70, rssi: -80 });
   });
 
   it('drops the oldest when the list gets too long', () => {

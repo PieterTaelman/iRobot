@@ -6,7 +6,7 @@ import { FavouriteTagStore } from './favourite-tag-store';
 import { radarPageEvents } from './radar.events';
 
 describe('FavouriteTagStore', () => {
-  const chipolo: DetectedTag = { id: 4, kind: 'other', name: 'Chipolo', rssi: -70, ageMs: 100 };
+  const chipolo: DetectedTag = { id: 4, name: 'Chipolo', rssi: -70, ageMs: 100 };
 
   const dispatch = (event: Parameters<Dispatcher['dispatch']>[0]) => TestBed.inject(Dispatcher).dispatch(event);
   function receive(devices: DetectedTag[], running = true, robotId = 'bot-1'): void {
@@ -45,7 +45,7 @@ describe('FavouriteTagStore', () => {
 
   it('locks a tag without a name on its address, and on its name as soon as it tells one', () => {
     const store = TestBed.inject(FavouriteTagStore);
-    const unnamed: DetectedTag = { ...chipolo, id: 70_001, kind: 'unknown', name: '' };
+    const unnamed: DetectedTag = { ...chipolo, id: 70_001, name: '' };
     dispatch(radarPageEvents.favouriteLocked({ robotId: 'bot-1', name: '', tagId: 70_001, label: 'AirTag 1171' }));
     receive([unnamed]);
     expect(store.samples()).toHaveLength(1);
