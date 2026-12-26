@@ -88,6 +88,7 @@ describe('MapsPage', () => {
           useValue: {
             maps: mapsSignal,
             selected: selectedSignal,
+            loading: signal(false),
           },
         },
       ],
@@ -141,6 +142,25 @@ describe('MapsPage', () => {
       (b) => b.getAttribute('aria-label') === label || b.textContent?.trim() === label,
     );
   }
+
+  it('adds a map through the plus button', async () => {
+    expect(fixture.nativeElement.querySelector('#new-map-name')).toBeNull();
+    button('Add map')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const name = fixture.nativeElement.querySelector('#new-map-name') as HTMLInputElement;
+    name.value = ' Upstairs ';
+    name.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    button('Create')!.click();
+    fixture.detectChanges();
+
+    expect(mockDispatcher.dispatch).toHaveBeenCalledWith(
+      mapsPageEvents.createSubmitted({ robotId: 'bot-1', name: 'Upstairs' }),
+    );
+    expect(fixture.nativeElement.querySelector('#new-map-name')).toBeNull();
+  });
 
   it('deletes a map only after the question is confirmed', () => {
     selectedSignal.set({ ...sampleMap, id: 'map-2', name: 'Beneden' });
