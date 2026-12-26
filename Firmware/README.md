@@ -116,8 +116,10 @@ others of the last 30 seconds. The strength in this list is smoothed. Per tag it
   computer with the same file can update the Core2. Lost it? Upload once with the cable.
 - The password itself is not sent: the computer signs a one-time number and the hash of the firmware with it. But it is
   inside `firmware.bin`, which travels unencrypted over the home Wi-Fi. So keep that file private, and do not publish it.
-- The robot must stand still. The Core2 refuses the update while the robot moves, cleans or records, and refuses drive
-  commands until the update is done.
+- The robot must stand still. The Core2 refuses the update while the robot moves or cleans, or within 10 seconds after the
+  last drive command, and refuses drive commands until the update is done.
+- A map recording that is still open is cancelled by the update. Without an update that happens after 10 minutes without
+  driving, because the app cannot always tell the robot that someone left the recording page.
 - A new version must stay on the Wi-Fi for 30 seconds. If it does not within 3 minutes, or it restarts before that, the
   Core2 goes back to the previous version.
 - It works over plain HTTP on port 80, so not when a TLS certificate is stored on the Core2.

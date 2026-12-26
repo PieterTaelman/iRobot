@@ -45,11 +45,12 @@
 
 namespace {
 
-constexpr const char* kFirmwareVersion = "0.14.0";
+constexpr const char* kFirmwareVersion = "0.14.1";
 constexpr uint32_t kStreamWatchdogMs = 3000;
 constexpr uint32_t kSensorTimeoutMs = 300;
 constexpr uint32_t kManualDeadmanMs = 300;
 constexpr uint32_t kManualEndMs = 10000;  // without drive commands, remote control is over
+constexpr uint32_t kRecordingEndMs = 10UL * 60UL * 1000UL;  // long enough to move a chair in the middle of a recording
 constexpr uint32_t kTelemetryIntervalMs = 100;  // 10 Hz
 constexpr uint32_t kTagIntervalMs = 1000;
 constexpr uint32_t kTrialWifiMs = 30000;    // a new version must stay on the Wi-Fi this long
@@ -273,10 +274,22 @@ const char* activityName() {
 
 bool updating() { return g_update.state() == irb::UpdateLock::State::Locked; }
 
+// Leaving or closing the recording page in the app does not always end the recording. The robot would then count as busy
+// until a restart: it refuses updates and never sleeps.
+void dropForgottenRecording(uint32_t now, bool moving, uint32_t limitMs) {
+    if (!g_recorder.active() || moving || g_stop.active() || g_recorder.erasing()) return;
+    if (now - g_lastManualCmdMs < limitMs) return;
+    g_recorder.cancel();
+    g_lastRecSentCount = 0;
+    sendStopPassive("Recording cancelled");
+}
+
 // The update writes flash, which pauses both cores for moments. So the robot must stand still and stay stopped.
 void handleUpdateRequest(bool moving) {
     using State = irb::UpdateLock::State;
     if (g_update.state() == State::Requested) {
+        // Someone who installs an update is no longer driving, so a short silence is enough here.
+        dropForgottenRecording(millis(), moving, kManualEndMs);
         if (moving || g_mode != ControlMode::Idle || g_recorder.active() || g_stop.active()) {
             g_update.change(State::Requested, State::Denied);
         } else if (g_update.change(State::Requested, State::Locked)) {
@@ -535,6 +548,7 @@ void handleInboundMessage(const std::string& json) {
         case proto::InboundType::RecStart:
             if (msg.recKind != RecordKind::None) {
                 g_recorder.start(msg.recKind, g_odo.pose());
+                g_lastManualCmdMs = millis();  // the time without driving counts from here
                 g_lastRecSentCount = 0;
                 g_mode = ControlMode::Mapping;
                 setStatus(std::string("Recording ") + recordKindName(msg.recKind));
@@ -798,6 +812,7 @@ void loop() {
     }
     handleUpdateRequest(moving);
     checkTrial(now, moving);
+    dropForgottenRecording(now, moving, kRecordingEndMs);
     endManualDriving(now, moving);
     if (action != touchui::Action::None) g_sleep.used(now);
     keepAwakeOrWake(now, moving);
