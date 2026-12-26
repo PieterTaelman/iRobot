@@ -165,15 +165,6 @@ import { AppSettingsStore } from '../../settings/data-access/app-settings-store'
               />
             </svg>
           </button>
-
-          <button
-            type="button"
-            class="irb-touch cursor-pointer rounded-full border-0 bg-red-600 px-5 text-xs font-extrabold tracking-wide text-white shadow-lg transition-transform active:scale-95"
-            (pointerdown)="stop()"
-            (click)="onStopClick($event)"
-          >
-            STOP
-          </button>
         </div>
       </div>
 
@@ -209,6 +200,8 @@ export class RemotePage implements OnInit, OnDestroy {
   protected readonly driveTrail = signal<GeoPoint[]>([]);
 
   private driveTimer?: ReturnType<typeof setInterval>;
+  /** Dock was pressed on this page and no stick was touched since. */
+  private docking = false;
   private lastVector: DualStickInput = { throttle: 0, turn: 0, active: false };
 
   protected readonly tele = computed(() => this.link.latestTelemetry());
@@ -303,6 +296,11 @@ export class RemotePage implements OnInit, OnDestroy {
   }
 
   protected onStickChange(vector: DualStickInput): void {
+    if (vector.active && this.docking) {
+      // On its way to the dock the robot drives by itself. Touching a stick stops that, moving it drives again.
+      this.docking = false;
+      this.link.sendStop();
+    }
     this.lastVector = vector;
     if (vector.active) {
       this.startDriveLoop();
@@ -315,25 +313,17 @@ export class RemotePage implements OnInit, OnDestroy {
     }
   }
 
-  /**
-   * Runs as soon as a finger touches STOP. A click is not enough: phones do not send one while another finger
-   * holds a stick, which is exactly when STOP is needed.
-   */
+  /** Space on a keyboard. */
   protected stop(): void {
+    this.docking = false;
     this.letGoOfSticks();
     this.link.sendStop();
-  }
-
-  /** Enter and screen readers send a click without a touch; after a touch the stop has already been sent. */
-  protected onStopClick(event: MouseEvent): void {
-    if (event.detail === 0) {
-      this.stop();
-    }
   }
 
   protected dock(): void {
     this.letGoOfSticks();
     this.link.sendDock();
+    this.docking = true;
   }
 
   protected closeRemote(): void {

@@ -23,7 +23,7 @@ import { runsPageEvents } from '../data-access/runs.events';
   imports: [NgTemplateOutlet, RouterLink, MapCanvas],
   template: `
     <div
-      class="flex h-[calc(100dvh-var(--irb-topbar-height)-var(--irb-tabbar-height)-env(safe-area-inset-bottom))] flex-col overflow-hidden"
+      class="flex h-[calc(var(--irb-stage-height)-var(--irb-topbar-height)-var(--irb-tabbar-height)-var(--irb-safe-bottom))] flex-col overflow-hidden"
     >
       <!-- Upper blueprint map stage -->
       <div class="irb-grid-bg relative flex-1 overflow-hidden">
@@ -449,6 +449,11 @@ export class CleanPage implements OnInit {
 
     effect(() => {
       const map = this.mapsStore.selected();
+      // Zones of a deleted or other map must not stay chosen, because the server refuses them.
+      const known = this.selectedAreaIds().filter((id) => map?.workAreas.some((a) => a.id === id));
+      if (known.length < this.selectedAreaIds().length) {
+        this.selectedAreaIds.set(known);
+      }
       if (map && this.selectedAreaIds().length === 0 && map.workAreas.length > 0) {
         const defaults = map.workAreas.filter((a) => a.cleanByDefault).map((a) => a.id);
         this.selectedAreaIds.set(defaults.length > 0 ? defaults : [map.workAreas[0].id]);

@@ -38,7 +38,7 @@ public sealed class MapsEndpointTests
     }
 
     [TestMethod]
-    public async Task CreateMapAndGeometry_BumpsVersionAndEnforcesActiveMapDeleteGuard()
+    public async Task CreateMapAndGeometry_BumpsVersion()
     {
         var ct = TestContext.CancellationToken;
         var robot = (await (await _client.PostAsJsonAsync("/api/v1/robots", new RegisterRobotRequest("Roomba 965"), ct))
@@ -90,16 +90,6 @@ public sealed class MapsEndpointTests
         finalMap.WorkAreas.Count.ShouldBe(2);
         finalMap.NoGoZones.Count.ShouldBe(1);
         finalMap.Channels.Count.ShouldBe(1);
-
-        // Activate map and verify delete is blocked with 400
-        var activate = await _client.PutAsJsonAsync(
-            $"/api/v1/robots/{robot.Id}/active-map",
-            new SetActiveMapRequest(map.Id, robot.RowVersion),
-            ct);
-        activate.StatusCode.ShouldBe(HttpStatusCode.OK);
-
-        var blockedDelete = await _client.DeleteAsync($"/api/v1/maps/{map.Id}", ct);
-        blockedDelete.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
     [TestMethod]
@@ -151,13 +141,14 @@ public sealed class MapsEndpointTests
     }
 
     [TestMethod]
-    public async Task DeleteZonesAndMap_NotActiveMap_RemovesThem()
+    public async Task DeleteZonesAndMaps_OtherOrNewMapTakesOver()
     {
         var ct = TestContext.CancellationToken;
         var robot = (await (await _client.PostAsJsonAsync("/api/v1/robots", new RegisterRobotRequest("Roomba 965"), ct))
             .Content.ReadFromJsonAsync<RegisterRobotResponse>(JsonOptions, ct))!.Robot;
-        var map = (await (await _client.PostAsJsonAsync("/api/v1/maps", new CreateMapRequest(robot.Id, "Beneden"), ct))
-            .Content.ReadFromJsonAsync<MapDetailResponse>(JsonOptions, ct))!;
+        var map = await CreateMapAsync(robot.Id, "Beneden", ct);
+        var other = await CreateMapAsync(robot.Id, "Boven", ct);
+        (await GetActiveMapIdAsync(robot.Id, ct)).ShouldBe(map.Id);
 
         await _client.PostAsJsonAsync(
             $"/api/v1/maps/{map.Id}/work-areas",
@@ -180,5 +171,19 @@ public sealed class MapsEndpointTests
         var deleteMap = await _client.DeleteAsync($"/api/v1/maps/{map.Id}", ct);
         deleteMap.StatusCode.ShouldBe(HttpStatusCode.NoContent);
         (await _client.GetAsync($"/api/v1/maps/{map.Id}", ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await GetActiveMapIdAsync(robot.Id, ct)).ShouldBe(other.Id);
+
+        // The last map can be deleted too, and the next new map is used for cleaning by itself.
+        (await _client.DeleteAsync($"/api/v1/maps/{other.Id}", ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await GetActiveMapIdAsync(robot.Id, ct)).ShouldBeNull();
+        var fresh = await CreateMapAsync(robot.Id, "New", ct);
+        (await GetActiveMapIdAsync(robot.Id, ct)).ShouldBe(fresh.Id);
     }
+
+    private async Task<MapDetailResponse> CreateMapAsync(Guid robotId, string name, CancellationToken ct) =>
+        (await (await _client.PostAsJsonAsync("/api/v1/maps", new CreateMapRequest(robotId, name), ct))
+            .Content.ReadFromJsonAsync<MapDetailResponse>(JsonOptions, ct))!;
+
+    private async Task<Guid?> GetActiveMapIdAsync(Guid robotId, CancellationToken ct) =>
+        (await _client.GetFromJsonAsync<RobotResponse>($"/api/v1/robots/{robotId}", JsonOptions, ct))!.ActiveMapId;
 }

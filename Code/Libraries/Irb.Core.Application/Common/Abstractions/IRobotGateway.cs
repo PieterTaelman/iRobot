@@ -35,6 +35,9 @@ public interface IRobotGateway
 
     ValueTask SyncMapAsync(Guid robotId, Map map, CancellationToken cancellationToken);
 
+    /// <summary>Replaces the map on the robot by an empty one.</summary>
+    ValueTask ClearMapAsync(Guid robotId, CancellationToken cancellationToken);
+
     ValueTask StartRunAsync(
         Guid robotId,
         Guid runId,

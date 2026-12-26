@@ -88,6 +88,7 @@ describe('MapsPage', () => {
           useValue: {
             maps: mapsSignal,
             selected: selectedSignal,
+            loading: signal(false),
           },
         },
       ],
@@ -142,6 +143,25 @@ describe('MapsPage', () => {
     );
   }
 
+  it('adds a map through the plus button', async () => {
+    expect(fixture.nativeElement.querySelector('#new-map-name')).toBeNull();
+    button('Add map')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const name = fixture.nativeElement.querySelector('#new-map-name') as HTMLInputElement;
+    name.value = ' Upstairs ';
+    name.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    button('Create')!.click();
+    fixture.detectChanges();
+
+    expect(mockDispatcher.dispatch).toHaveBeenCalledWith(
+      mapsPageEvents.createSubmitted({ robotId: 'bot-1', name: 'Upstairs' }),
+    );
+    expect(fixture.nativeElement.querySelector('#new-map-name')).toBeNull();
+  });
+
   it('deletes a map only after the question is confirmed', () => {
     selectedSignal.set({ ...sampleMap, id: 'map-2', name: 'Beneden' });
     fixture.detectChanges();
@@ -157,12 +177,20 @@ describe('MapsPage', () => {
     expect(button('Delete map')).toBeUndefined();
   });
 
-  it('explains why the map the robot uses cannot be deleted', () => {
+  it('can also delete the map the robot cleans with, and says what happens then', () => {
     button('Delete map Ground floor')!.click();
     fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('It cannot clean until you create a new map.');
 
-    expect(fixture.nativeElement.textContent).toContain('this map cannot be deleted');
-    expect(button('Delete map')).toBeUndefined();
+    mapsSignal.set([
+      { id: 'map-1', robotId: 'bot-1', name: 'Ground floor' },
+      { id: 'map-2', robotId: 'bot-1', name: 'Upstairs' },
+    ] as MapSummary[]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('After this it uses Upstairs');
+
+    button('Delete map')!.click();
+    expect(mockDispatcher.dispatch).toHaveBeenCalledWith(mapsPageEvents.deleteClicked('map-1'));
   });
 
   it('auto-selects a map when none is selected and maps list loads', () => {

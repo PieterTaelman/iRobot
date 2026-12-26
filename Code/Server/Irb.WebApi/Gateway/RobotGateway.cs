@@ -125,6 +125,26 @@ public sealed class RobotGateway : IRobotGateway
         return SendAsync(robotId, payload, cancellationToken);
     }
 
+    public ValueTask ClearMapAsync(Guid robotId, CancellationToken cancellationToken)
+    {
+        // Version 0 is what a robot without a map reports, so every real map counts as different.
+        var payload = new
+        {
+            t = "map.sync",
+            map = new
+            {
+                id = string.Empty,
+                name = string.Empty,
+                version = 0,
+                workAreas = Array.Empty<object>(),
+                noGoZones = Array.Empty<object>(),
+                channels = Array.Empty<object>(),
+            },
+        };
+
+        return SendAsync(robotId, payload, cancellationToken);
+    }
+
     public ValueTask StartRunAsync(
         Guid robotId,
         Guid runId,
